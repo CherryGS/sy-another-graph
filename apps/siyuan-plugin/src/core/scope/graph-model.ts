@@ -593,20 +593,25 @@ export function createViewProjector(graph: CurrentGraph): GraphViewProjector {
   };
 }
 
+export interface NumericTopology {
+  endpoints: Uint32Array;
+  denseToSource: number[];
+  idToDense: Map<string, number>;
+}
+
 /** The traversal engine reads only directed endpoints. Check both ID mappings
  * before reusing its dense results against a fresh projection. */
-export function matchesNumericTopology(
-  graph: GraphView,
-  topology: ReturnType<typeof numericTopology>,
-) {
+function* matchesNumericTopology(graph: GraphView, topology: NumericTopology) {
   const { denseToSource, idToDense, endpoints } = topology;
   if (graph.nodes.length !== denseToSource.length || graph.edges.length * 2 !== endpoints.length)
     return false;
   for (let i = 0; i < graph.nodes.length; i++) {
+    if (i % CHECKPOINT_INTERVAL === 0) yield;
     const node = graph.nodes[i];
     if (denseToSource[i] !== node.index || idToDense.get(node.id) !== i) return false;
   }
   for (let i = 0; i < graph.edges.length; i++) {
+    if (i % CHECKPOINT_INTERVAL === 0) yield;
     const edge = graph.edges[i];
     if (
       denseToSource[endpoints[2 * i]] !== edge.source ||
@@ -618,23 +623,45 @@ export function matchesNumericTopology(
 }
 
 /** Engine indices describe this projection only, independent of source indices. */
-export function numericTopology(graph: GraphView) {
-  const sourceToDense = new Map<number, number>();
+export function numericTopology(graph: GraphView, previous?: NumericTopology | null) {
+  return finish(topologySteps(graph, previous));
+}
+
+export function* topologySteps(
+  graph: GraphView,
+  previous?: NumericTopology | null,
+): Generator<void, NumericTopology> {
+  if (previous && (yield* matchesNumericTopology(graph, previous))) return previous;
   const idToDense = new Map<string, number>();
   const denseToSource = new Array<number>(graph.nodes.length);
-  graph.nodes.forEach((node, dense) => {
-    sourceToDense.set(node.index, dense);
-    idToDense.set(node.id, dense);
-    denseToSource[dense] = node.index;
-  });
+  let max = -1;
+  for (let i = 0; i < graph.nodes.length; i++) {
+    if (i % CHECKPOINT_INTERVAL === 0) yield;
+    const { id, index } = graph.nodes[i];
+    idToDense.set(id, i);
+    denseToSource[i] = index;
+    max = Number.isSafeInteger(index) && index >= 0 ? Math.max(max, index) : Infinity;
+  }
   const endpoints = new Uint32Array(graph.edges.length * 2);
-  graph.edges.forEach((edge, index) => {
-    const source = sourceToDense.get(edge.source);
-    const target = sourceToDense.get(edge.target);
-    if (source === undefined || target === undefined)
+  if (!endpoints.length) return { endpoints, denseToSource, idToDense };
+  // Cap the direct lookup at 48 bytes per node, including gaps in the source.
+  // Zero means absent, so dense row zero is stored as one.
+  const direct = max < 12 * denseToSource.length ? new Uint32Array(max + 1) : null;
+  const sparse = new Map<number, number>();
+  for (let i = 0; i < denseToSource.length; i++) {
+    if (i % CHECKPOINT_INTERVAL === 0) yield;
+    if (direct) direct[denseToSource[i]] = i + 1;
+    else sparse.set(denseToSource[i], i + 1);
+  }
+  for (let i = 0; i < graph.edges.length; i++) {
+    if (i % CHECKPOINT_INTERVAL === 0) yield;
+    const edge = graph.edges[i];
+    const source = direct ? direct[edge.source] : sparse.get(edge.source);
+    const target = direct ? direct[edge.target] : sparse.get(edge.target);
+    if (!source || !target)
       throw new MessageError(msg("text.theCurrentGraphContainsUnavailableRelationshipEndpoints"));
-    endpoints[index * 2] = source;
-    endpoints[index * 2 + 1] = target;
-  });
+    endpoints[i * 2] = source - 1;
+    endpoints[i * 2 + 1] = target - 1;
+  }
   return { endpoints, denseToSource, idToDense };
 }

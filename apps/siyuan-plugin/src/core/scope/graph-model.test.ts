@@ -28,6 +28,27 @@ function node(id: string, index: number, fields: Partial<GraphNode> = {}): Graph
   };
 }
 
+it.each([7, Number.MAX_SAFE_INTEGER])(
+  "maps arbitrary source order, holes and loops at index %i",
+  (index) => {
+    const view: GraphView = {
+      nodes: [node("first", index), node("second", 0)],
+      edges: [
+        { source: 0, target: index, weight: 1, kind: "reference" },
+        { source: index, target: index, weight: 1, kind: "reference" },
+      ],
+    };
+    const first = numericTopology(view);
+    expect([...first.endpoints]).toEqual([1, 0, 0, 0]);
+    expect(first.denseToSource).toEqual([index, 0]);
+    expect(numericTopology(structuredClone(view), first)).toBe(first);
+    for (const missing of [1, index + 1]) {
+      const invalid = { ...view, edges: [view.edges[0], { ...view.edges[1], target: missing }] };
+      expect(() => numericTopology(invalid, first)).toThrow(/unavailableRelationshipEndpoints/i);
+    }
+  },
+);
+
 function block(
   id: string,
   index: number,

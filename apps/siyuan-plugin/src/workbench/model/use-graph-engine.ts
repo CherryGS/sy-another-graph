@@ -5,15 +5,31 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { engineSession, type GraphQueries } from "../../application/sessions/engine-session";
 import { useWorkbenchServices } from "./services";
 import {
-  matchesNumericTopology,
+  topologySteps,
   numericTopology,
+  type NumericTopology,
   type CurrentGraph,
 } from "../../core/scope/graph-model";
+import { runSliced } from "../../shared/lib/work-slices";
 
 export interface LoadedGraphEngine {
   graph: CurrentGraph;
   engine: GraphQueries;
-  topology: ReturnType<typeof numericTopology>;
+  topology: NumericTopology;
+}
+
+interface Binding {
+  graph: CurrentGraph | null;
+  topology: NumericTopology | null;
+  pending: boolean;
+  failure?: Failure;
+}
+
+function bindGraph(graph: CurrentGraph | null, previous: NumericTopology | null): Binding {
+  if (!graph) return { graph, topology: previous, pending: false };
+  if (graph.nodes.length + graph.edges.length > 8192)
+    return { graph, topology: previous, pending: true };
+  return { graph, topology: numericTopology(graph, previous), pending: false };
 }
 
 export function useGraphEngine(
@@ -24,10 +40,7 @@ export function useGraphEngine(
   useLocale();
   const { createEngine } = useWorkbenchServices();
   const [retry, setRetry] = useState(0);
-  const [binding, setBinding] = useState(() => ({
-    graph,
-    topology: graph && numericTopology(graph),
-  }));
+  const [binding, setBinding] = useState(() => bindGraph(graph, null));
   const { topology } = binding;
   const input = useMemo(() => ({ topology, retry }), [topology, retry]);
   const [state, setState] = useState<{
@@ -37,21 +50,37 @@ export function useGraphEngine(
     failure?: Failure;
   }>({ input });
   if (binding.graph !== graph || (!graph && topology && !awaitingProjection)) {
-    // Keep only idle topology while a projection is pending. A null graph
-    // hides the engine from consumers until the new mapping has been checked.
-    const reusable =
-      topology &&
-      state.input === input &&
-      state.idle?.() &&
-      (graph ? matchesNumericTopology(graph, topology) : awaitingProjection);
-    setBinding({ graph, topology: reusable ? topology : graph && numericTopology(graph) });
+    // An idle engine may wait for verification, but cannot serve queries
+    // against a replacement graph while its mapping is being checked.
+    const candidate =
+      (graph || awaitingProjection) && state.input === input && state.idle?.() ? topology : null;
+    setBinding(bindGraph(graph, candidate));
   }
   if (state.input !== input) setState({ input });
+  useEffect(() => {
+    const { graph, topology, pending } = binding;
+    if (!pending || !graph) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void runSliced(topologySteps(graph, topology), signal).then(
+      (result) => {
+        if (!signal.aborted) setBinding({ graph, topology: result, pending: false });
+      },
+      (error) => {
+        if (signal.aborted) return;
+        const failure = failureOf(error);
+        setBinding({ graph, topology: null, pending: false, failure });
+        reportError(failure);
+      },
+    );
+    return () => controller.abort();
+  }, [binding, reportError]);
   const current = useRef<LoadedGraphEngine | null>(null);
   const loaded = useMemo(() => {
-    if (!graph || !topology || state.input !== input || !state.engine) return null;
+    if (binding.pending || !graph || !topology || state.input !== input || !state.engine)
+      return null;
     return { graph, topology, engine: state.engine };
-  }, [graph, topology, input, state]);
+  }, [binding.pending, graph, topology, input, state]);
   useLayoutEffect(() => {
     current.current = loaded;
     return () => {
@@ -87,11 +116,15 @@ export function useGraphEngine(
       session.dispose();
     };
   }, [input, reportError, createEngine]);
+  const failure = binding.failure ?? state.failure;
   return {
     loaded,
     current,
-    loading: graph !== null && !loaded && state.failure === undefined,
-    error: state.failure !== undefined ? userMessage(state.failure) : "",
-    retry: () => setRetry((value) => value + 1),
+    loading: graph !== null && !loaded && failure === undefined,
+    error: failure !== undefined ? userMessage(failure) : "",
+    retry: () => {
+      if (binding.failure) setBinding(bindGraph(graph, null));
+      else setRetry((value) => value + 1);
+    },
   };
 }

@@ -9,7 +9,11 @@ import { useLayeredLayout } from "./use-layered-layout";
 
 const createEngine = vi.hoisted(() => vi.fn());
 vi.mock("./services", () => ({ useWorkbenchServices: () => ({ createEngine }) }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function graph(): CurrentGraph {
   return {
@@ -94,6 +98,88 @@ it("reuses the idle traversal index only for identical IDs, mappings and directe
   remapped.nodes[2].index = 37;
   await act(async () => hook.rerender(remapped));
   expect(engines[3].load).toHaveBeenCalledOnce();
+});
+
+function largeGraph() {
+  const g = graph();
+  g.edges = Array.from({ length: 8500 }, () => ({
+    source: 0,
+    target: 1,
+    kind: "reference",
+    weight: 1,
+  }));
+  return g;
+}
+
+it("hides the idle engine during verification and drops a superseded topology", async () => {
+  const initial = largeGraph();
+  const first = { load: vi.fn().mockResolvedValue({}), dispose: vi.fn() };
+  const second = { load: vi.fn().mockResolvedValue({}), dispose: vi.fn() };
+  createEngine.mockReturnValueOnce(first).mockReturnValueOnce(second);
+  const report = vi.fn();
+  let time = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => (time += 5));
+  const pause = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("scheduler", { yield: pause });
+  const hook = renderHook((g: CurrentGraph) => useGraphEngine(g, report), {
+    initialProps: initial,
+  });
+  await act(async () => {});
+  const original = hook.result.current.loaded!;
+  expect(original.graph).toBe(initial);
+  let resume!: () => void;
+  pause.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        resume = resolve;
+      }),
+  );
+  const obsolete = largeGraph();
+  obsolete.edges.at(-1)!.target = 2;
+  hook.rerender(obsolete);
+  expect(hook.result.current.current.current).toBeNull();
+  expect(hook.result.current).toMatchObject({ loading: true, loaded: null });
+  const fresh = largeGraph();
+  fresh.nodes[0].label = "new title";
+  await act(async () => hook.rerender(fresh));
+  expect(hook.result.current.loaded?.engine).toBe(original.engine);
+  expect(hook.result.current.loaded?.graph).toBe(fresh);
+  await act(async () => resume());
+  expect(first.dispose).not.toHaveBeenCalled();
+  expect(second.load).not.toHaveBeenCalled();
+  const changed = largeGraph();
+  changed.edges.at(-1)!.target = 2;
+  await act(async () => hook.rerender(changed));
+  expect(hook.result.current.loaded?.topology.endpoints.at(-1)).toBe(2);
+  expect(first.dispose).toHaveBeenCalledOnce();
+  expect(second.load).toHaveBeenCalledOnce();
+  expect(report).not.toHaveBeenCalled();
+});
+
+it("retries a failed topology pass without installing partial endpoints", async () => {
+  const initial = largeGraph();
+  const engine = { load: vi.fn().mockResolvedValue({}), dispose: vi.fn() };
+  createEngine.mockReturnValueOnce(engine);
+  const report = vi.fn();
+  let time = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => (time += 5));
+  const pause = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("scheduling failed"))
+    .mockResolvedValue(undefined);
+  vi.stubGlobal("scheduler", { yield: pause });
+  const hook = renderHook(() => useGraphEngine(initial, report));
+  await act(async () => {});
+  expect(hook.result.current).toMatchObject({
+    loading: false,
+    loaded: null,
+    error: "scheduling failed",
+  });
+  expect(report).toHaveBeenCalledOnce();
+  expect(engine.load).not.toHaveBeenCalled();
+  await act(async () => hook.result.current.retry());
+  expect(hook.result.current.loaded?.graph).toBe(initial);
+  expect(engine.load).toHaveBeenCalledOnce();
 });
 
 it("retires pending work even when a replacement graph has identical endpoints", async () => {

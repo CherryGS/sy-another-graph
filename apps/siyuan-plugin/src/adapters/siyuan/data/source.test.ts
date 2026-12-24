@@ -832,6 +832,45 @@ describe("SiYuan keyset pagination through the API", () => {
     expect(graph.warnings).toEqual([]);
   });
 
+  it("keeps global pair order and progress as a source gains targets across windows", async () => {
+    const database = databaseFixture(4, false);
+    const insert = database.prepare("INSERT INTO refs(block_id, def_block_id) VALUES (?, ?)");
+    const add = (a: number, b: number) => insert.run(documentId(a), documentId(b));
+    database.exec("BEGIN");
+    for (let i = 0; i < 4095; i++) add(0, 2);
+    add(1, 0);
+    add(0, 1);
+    for (let i = 0; i < 4095; i++) add(0, 2);
+    add(0, 1);
+    add(0, 2);
+    add(0, 3);
+    add(1, 0);
+    database.exec("COMMIT");
+    mockSiYuan(database);
+    const groups: number[] = [];
+    const graph = await loadSiYuanGraph(new AbortController().signal, (progress) => {
+      if (progress.phase === "references") groups.push(progress.groups);
+    });
+    expect(groups).toEqual([2, 3, 4]);
+    expect(graph.referenceCount).toBe(8196);
+    expect(graph.edges).toEqual(
+      [
+        [0, 2, 8191],
+        [1, 0, 2],
+        [0, 1, 2],
+        [0, 3, 1],
+      ].map(([source, target, weight]) => ({
+        source,
+        target,
+        weight,
+        kind: "reference",
+        provenance: [
+          { sourceId: documentId(source), targetId: documentId(target), weight, kind: "reference" },
+        ],
+      })),
+    );
+  });
+
   it("preserves signed 64-bit rowids including values above JavaScript safe integers", async () => {
     const database = databaseFixture(2, false);
     const insert = database.prepare(

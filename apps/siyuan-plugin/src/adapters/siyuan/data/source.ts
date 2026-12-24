@@ -182,6 +182,73 @@ function decodeReferenceWindow(window: ReferenceWindow): ReferenceRow[] {
   return rows;
 }
 
+// Keep the grouping index local to acquisition so it can retire before normalization.
+async function readReferences(
+  initialReferences: ReferenceState,
+  signal: AbortSignal,
+  progress: Progress,
+) {
+  // A source with a single destination needs no separate target index.
+  // Keep global first-seen order even when later windows add new destinations.
+  const bySource = new Map<string, ReferenceRow | Map<string, ReferenceRow>>();
+  const references: ReferenceRow[] = [];
+  let referenceCursor: string | null = null;
+  let rawReferences = 0;
+  while (initialReferences.high !== null && referenceCursor !== initialReferences.high) {
+    const [window] = await sql<ReferenceWindow>(
+      referenceWindowSql(referenceCursor, initialReferences.high),
+      signal,
+    );
+    if (!window) throw new MessageError(msg("text.referencePaginationIsIncompleteRefreshAndRetry"));
+    const rows = decodeReferenceWindow(window);
+    const total = checkedCount(window.total);
+    if (total === 0) {
+      if (window.high !== null)
+        throw new MessageError(msg("text.siyuanReturnedAnInvalidReferencePaginationBoundary"));
+      break;
+    }
+    const next = checkedRowId(window.high);
+    if (
+      (referenceCursor !== null && BigInt(next) <= BigInt(referenceCursor)) ||
+      BigInt(next) > BigInt(initialReferences.high)
+    )
+      throw new MessageError(msg("text.referencePaginationStalledOrCrossedTheReadBoundary"));
+    for (const row of rows) {
+      const entry = bySource.get(row.source);
+      if (!entry) {
+        bySource.set(row.source, row);
+      } else if (entry instanceof Map) {
+        const previous = entry.get(row.target);
+        if (previous) {
+          previous.weight = checkedCount(previous.weight + row.weight);
+          continue;
+        }
+        entry.set(row.target, row);
+      } else if (entry.target === row.target) {
+        entry.weight = checkedCount(entry.weight + row.weight);
+        continue;
+      } else {
+        const targets = new Map<string, ReferenceRow>();
+        targets.set(entry.target, entry);
+        targets.set(row.target, row);
+        bySource.set(row.source, targets);
+      }
+      references.push(row);
+    }
+    referenceCursor = next;
+    rawReferences = checkedCount(rawReferences + total);
+    if (rawReferences > initialReferences.total)
+      throw new MessageError(msg("text.referencesMovedOutsideTheInitialPaginationRangeDuring"));
+    progress({
+      phase: "references",
+      completed: rawReferences,
+      total: initialReferences.total,
+      groups: references.length,
+    });
+  }
+  return { references, rawReferences };
+}
+
 export async function normalizeGraph(
   blocks: BlockRow[],
   references: ReferenceRow[],
@@ -299,8 +366,10 @@ export async function normalizeGraph(
       // weight counts indexed block-reference rows, not character occurrences.
       provenance: [
         {
-          sourceId: reference.source,
-          targetId: reference.target,
+          // Share canonical IDs with the acquired nodes instead of retaining
+          // two decoded strings per reference across successive snapshots.
+          sourceId: nodes[source].id,
+          targetId: nodes[target].id,
           kind: "reference",
           weight,
         },
@@ -455,45 +524,7 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
       throw new MessageError(msg("text.blocksMovedOutsideTheInitialPaginationRangeDuring"));
     progress({ phase: "blocks", completed: blocks.length, total: initialBlocks.total });
   }
-  const referencePairs = new Map<string, ReferenceRow>();
-  let referenceCursor: string | null = null;
-  let rawReferences = 0;
-  while (initialReferences.high !== null && referenceCursor !== initialReferences.high) {
-    const [window] = await sql<ReferenceWindow>(
-      referenceWindowSql(referenceCursor, initialReferences.high),
-      signal,
-    );
-    if (!window) throw new MessageError(msg("text.referencePaginationIsIncompleteRefreshAndRetry"));
-    const rows = decodeReferenceWindow(window);
-    const total = checkedCount(window.total);
-    if (total === 0) {
-      if (window.high !== null)
-        throw new MessageError(msg("text.siyuanReturnedAnInvalidReferencePaginationBoundary"));
-      break;
-    }
-    const next = checkedRowId(window.high);
-    if (
-      (referenceCursor !== null && BigInt(next) <= BigInt(referenceCursor)) ||
-      BigInt(next) > BigInt(initialReferences.high)
-    )
-      throw new MessageError(msg("text.referencePaginationStalledOrCrossedTheReadBoundary"));
-    for (const row of rows) {
-      const key = JSON.stringify([row.source, row.target]);
-      const previous = referencePairs.get(key);
-      if (previous) previous.weight = checkedCount(previous.weight + row.weight);
-      else referencePairs.set(key, row);
-    }
-    referenceCursor = next;
-    rawReferences = checkedCount(rawReferences + total);
-    if (rawReferences > initialReferences.total)
-      throw new MessageError(msg("text.referencesMovedOutsideTheInitialPaginationRangeDuring"));
-    progress({
-      phase: "references",
-      completed: rawReferences,
-      total: initialReferences.total,
-      groups: referencePairs.size,
-    });
-  }
+  const { references, rawReferences } = await readReferences(initialReferences, signal, progress);
   const [finalBlocks, finalReferences] = await Promise.all([
     blockState(signal),
     referenceState(signal),
@@ -525,7 +556,7 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
       },
     });
   progress({ phase: "preparing" });
-  const graph = await normalizeGraph(blocks, [...referencePairs.values()], signal);
+  const graph = await normalizeGraph(blocks, references, signal);
   const databaseGraph = hasDatabaseBlocks
     ? await addDatabaseGraph(graph, blocks, signal, progress)
     : { nodes: graph.nodes, edges: graph.edges, warnings: [] };
