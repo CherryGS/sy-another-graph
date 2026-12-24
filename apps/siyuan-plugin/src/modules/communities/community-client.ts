@@ -1,3 +1,4 @@
+import { workSlices } from "../../shared/lib/work-slices";
 import { message as msg, MessageError } from "../../core/diagnostics/message";
 import CommunityWorker from "./community.worker.ts?worker";
 import type { CommunityRequest, CommunityResponse } from "./protocol";
@@ -20,13 +21,11 @@ export interface CommunityWorkerPort {
 }
 
 export async function communityEndpoints(data: GraphLike, signal: AbortSignal) {
-  const indices = new Map(data.nodes.map((node, index) => [node.index, index]));
+  const visit = workSlices(signal);
+  const indices = new Map<number, number>();
+  await visit(data.nodes.length, (i) => indices.set(data.nodes[i].index, i));
   const endpoints = new Uint32Array(data.edges.length * 2);
-  for (let i = 0; i < data.edges.length; i++) {
-    if (i % 8192 === 0) {
-      signal.throwIfAborted();
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
+  await visit(data.edges.length, (i) => {
     const edge = data.edges[i];
     const source = indices.get(edge.source),
       target = indices.get(edge.target);
@@ -34,7 +33,7 @@ export async function communityEndpoints(data: GraphLike, signal: AbortSignal) {
       throw new MessageError(msg("text.communityEndpointsDoNotMatchTheCurrentGraph"));
     endpoints[i * 2] = source;
     endpoints[i * 2 + 1] = target;
-  }
+  });
   signal.throwIfAborted();
   return endpoints;
 }

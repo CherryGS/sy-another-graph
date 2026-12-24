@@ -1,3 +1,4 @@
+import { workSlices } from "../../shared/lib/work-slices";
 import { message, MessageError } from "../../core/diagnostics/message";
 import type { GraphLike } from "../../core/graph/graph-lookups";
 import type { GraphEdge, GraphNode } from "../../core/graph/types";
@@ -23,39 +24,35 @@ export async function compactExclusionSource(
 ): Promise<GraphLike> {
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
-  for (let offset = 0; offset < data.nodes.length; offset += 8192) {
-    signal.throwIfAborted();
-    for (const node of data.nodes.slice(offset, offset + 8192)) {
-      if (!topology && !isBlock(node)) continue;
-      nodes.push({
-        id: node.id,
-        index: node.index,
-        entity: topology ? node.entity : "block",
-        blockType: node.blockType,
-        label: nodeType(node) === "d" ? (node.content ?? node.label) : "",
-        rootId: node.rootId,
-        parentId: node.parentId,
-        notebook: topology ? node.notebook : "",
-        path: "",
-        ...(topology ? { emptyDocument: node.emptyDocument, boundBlockId: node.boundBlockId } : {}),
+  const visit = workSlices(signal);
+  await visit(data.nodes.length, (i) => {
+    const node = data.nodes[i];
+
+    if (!topology && !isBlock(node)) return;
+    nodes.push({
+      id: node.id,
+      index: node.index,
+      entity: topology ? node.entity : "block",
+      blockType: node.blockType,
+      label: nodeType(node) === "d" ? (node.content ?? node.label) : "",
+      rootId: node.rootId,
+      parentId: node.parentId,
+      notebook: topology ? node.notebook : "",
+      path: "",
+      ...(topology ? { emptyDocument: node.emptyDocument, boundBlockId: node.boundBlockId } : {}),
+    });
+  });
+  await visit(data.edges.length, (i) => {
+    const edge = data.edges[i];
+
+    if (topology || edge.kind === "hierarchy")
+      edges.push({
+        source: edge.source,
+        target: edge.target,
+        kind: edge.kind,
+        weight: topology ? edge.weight : 1,
       });
-    }
-    if (offset + 8192 < data.nodes.length)
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  }
-  for (let offset = 0; offset < data.edges.length; offset += 16384) {
-    signal.throwIfAborted();
-    for (const edge of data.edges.slice(offset, offset + 16384))
-      if (topology || edge.kind === "hierarchy")
-        edges.push({
-          source: edge.source,
-          target: edge.target,
-          kind: edge.kind,
-          weight: topology ? edge.weight : 1,
-        });
-    if (offset + 16384 < data.edges.length)
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  }
+  });
   signal.throwIfAborted();
   return { nodes, edges };
 }

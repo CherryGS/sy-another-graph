@@ -86,7 +86,7 @@ describe("bounded set matching tasks", () => {
     ]);
     const worker = new WorkerStub();
     const pending = resolveSetMembership(source, sets, new AbortController().signal, () => worker);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(worker.messages).toHaveLength(1), { interval: 1 });
     worker.finish();
     expect([...(await pending).sizes]).toEqual([1]);
     expect(worker.terminate).toHaveBeenCalledOnce();
@@ -97,7 +97,7 @@ describe("bounded set matching tasks", () => {
       controller = new AbortController();
     const oldTask = resolveSetMembership(nodes, sets, controller.signal, () => old);
     const canceled = expect(oldTask).rejects.toMatchObject({ name: "AbortError" });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(old.messages).toHaveLength(1), { interval: 1 });
     controller.abort();
     await canceled;
     const next = resolveSetMembership(
@@ -106,7 +106,7 @@ describe("bounded set matching tasks", () => {
       new AbortController().signal,
       () => current,
     );
-    await Promise.resolve();
+    await vi.waitFor(() => expect(current.messages).toHaveLength(1), { interval: 1 });
     old.finish();
     current.finish();
     expect([...(await next).sizes]).toEqual([0]);
@@ -121,7 +121,7 @@ describe("bounded set matching tasks", () => {
       const failure = expect(pending).rejects.toMatchObject({
         detail: { code: "grouping.timeout" },
       });
-      await Promise.resolve();
+      await vi.waitFor(() => expect(worker.messages).toHaveLength(1), { interval: 1 });
       await vi.advanceTimersByTimeAsync(SET_MATCH_TIMEOUT_MS);
       await failure;
       const replacement = new WorkerStub();
@@ -131,7 +131,7 @@ describe("bounded set matching tasks", () => {
         new AbortController().signal,
         () => replacement,
       );
-      await Promise.resolve();
+      await vi.waitFor(() => expect(replacement.messages).toHaveLength(1), { interval: 1 });
       replacement.finish();
       expect([...(await next).sizes]).toEqual([0]);
       expect(vi.getTimerCount()).toBe(0);
@@ -164,7 +164,7 @@ describe("bounded set matching tasks", () => {
     const worker = new WorkerStub();
     const pending = resolveSetMembership(nodes, sets, new AbortController().signal, () => worker);
     const failure = expect(pending).rejects.toMatchObject({ detail: { code: "grouping.failed" } });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(worker.messages).toHaveLength(1), { interval: 1 });
     worker.dispatchEvent(new Event(type));
     await failure;
     expect(worker.terminate).toHaveBeenCalledOnce();

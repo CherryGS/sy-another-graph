@@ -1,3 +1,4 @@
+import { workSlices } from "../../shared/lib/work-slices";
 import { getGraphLookups } from "../../core/graph/graph-lookups";
 import { isBlock, nodeType, type CurrentGraph } from "../../core/scope/graph-model";
 import type { GraphEdge, GraphNode } from "../../core/graph/types";
@@ -12,53 +13,93 @@ export interface ReferenceGraph {
 }
 export const referencePair = (source: number, target: number) => `${source}:${target}`;
 
+async function sortedDocuments(graph: CurrentGraph, visit: ReturnType<typeof workSlices>) {
+  let docs: GraphNode[] = [];
+  await visit(graph.nodes.length, (i) => {
+    const node = graph.nodes[i];
+    if (isBlock(node) && nodeType(node) === "d") docs.push(node);
+  });
+  // Filter first so every run except the last has the same length.
+  const run = 2048;
+  const compare = (a: GraphNode, b: GraphNode) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  if (docs.length <= run) return docs.sort(compare);
+  await visit(
+    Math.ceil(docs.length / run),
+    (i) => {
+      const start = i * run;
+      const sorted = docs.slice(start, start + run).sort(compare);
+      for (let j = 0; j < sorted.length; j++) docs[start + j] = sorted[j];
+    },
+    1,
+  );
+  let scratch = new Array<GraphNode>(docs.length);
+  for (let width = run; width < docs.length; width *= 2) {
+    let left = 0,
+      right = 0,
+      middle = 0,
+      end = 0;
+    await visit(docs.length, (i) => {
+      if (i === end) {
+        left = i;
+        middle = right = Math.min(i + width, docs.length);
+        end = Math.min(i + 2 * width, docs.length);
+      }
+      scratch[i] =
+        right === end || (left < middle && compare(docs[left], docs[right]) <= 0)
+          ? docs[left++]
+          : docs[right++];
+    });
+    [docs, scratch] = [scratch, docs];
+  }
+  return docs;
+}
+
 /** Consume already scoped/projected references only. Grouping never imports
  * other blocks from a document represented by a hidden in-scope source. */
 export async function prepareReferences(
   graph: CurrentGraph,
   signal: AbortSignal,
 ): Promise<ReferenceGraph> {
-  signal.throwIfAborted();
-  const documents = graph.nodes
-    .filter((node) => isBlock(node) && nodeType(node) === "d")
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const byId = new Map(documents.map((node, index) => [node.id, index]));
+  const visit = workSlices(signal);
+  const documents = await sortedDocuments(graph, visit);
+  const byId = new Map<string, number>();
+  await visit(documents.length, (i) => byId.set(documents[i].id, i));
   const documentForNode = new Map<string, number>();
-  const byIndex = getGraphLookups(graph).byIndex;
-  for (let i = 0; i < graph.nodes.length; i++) {
-    if (i % 8192 === 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      signal.throwIfAborted();
-    }
+  const byIndex = new Map<number, number>();
+  await visit(graph.nodes.length, (i) => {
     const node = graph.nodes[i];
-    if (!isBlock(node)) continue;
+    if (!isBlock(node)) return;
     const document = byId.get(nodeType(node) === "d" ? node.id : (node.rootId ?? ""));
-    if (document !== undefined) documentForNode.set(node.id, document);
-  }
+    if (document === undefined) return;
+    documentForNode.set(node.id, document);
+    byIndex.set(node.index, document);
+  });
   const pairs = new Map<string, GraphEdge[]>();
-  const numeric: number[] = [];
-  for (let i = 0; i < graph.edges.length; i++) {
-    if (i % 8192 === 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      signal.throwIfAborted();
-    }
+  const numeric = new Uint32Array(graph.edges.length * 2);
+  let size = 0;
+  await visit(graph.edges.length, (i) => {
     const edge = graph.edges[i];
-    if (edge.kind !== "reference") continue;
-    const from = byIndex.get(edge.source),
-      to = byIndex.get(edge.target);
-    const source = from && documentForNode.get(from.id),
-      target = to && documentForNode.get(to.id);
-    if (source === undefined || target === undefined || source === target) continue;
+    if (edge.kind !== "reference") return;
+    const source = byIndex.get(edge.source),
+      target = byIndex.get(edge.target);
+    if (source === undefined || target === undefined || source === target) return;
     const key = referencePair(source, target);
     const prior = pairs.get(key);
     if (prior) prior.push(edge);
     else {
       pairs.set(key, [edge]);
-      numeric.push(source, target);
+      numeric[size++] = source;
+      numeric[size++] = target;
     }
-  }
+  });
   signal.throwIfAborted();
-  return { graph, documents, documentForNode, pairs, endpoints: new Uint32Array(numeric) };
+  return {
+    graph,
+    documents,
+    documentForNode,
+    pairs,
+    endpoints: size === numeric.length ? numeric : numeric.slice(0, size),
+  };
 }
 
 export function discoverySeeds(index: ReferenceGraph, chosenIds: readonly string[]) {

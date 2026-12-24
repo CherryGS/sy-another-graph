@@ -1,3 +1,4 @@
+import { workSlices } from "../../shared/lib/work-slices";
 import { failureOf, message, type Failure } from "../../core/diagnostics/message";
 import type { MentionBlock } from "./types";
 import { EXCLUSION_BUILD_TIMEOUT_MS, type MentionExclusions } from "./exclusions";
@@ -36,14 +37,13 @@ export async function compactMentionNames(
   signal: AbortSignal,
 ): Promise<MentionNameSource[]> {
   const names: MentionNameSource[] = [];
-  for (let offset = 0; offset < blocks.length; offset += 8192) {
-    signal.throwIfAborted();
-    for (const block of blocks.slice(offset, offset + 8192)) {
-      if (block.title || block.ial.includes("name=") || block.ial.includes("alias="))
-        names.push({ id: block.id, title: block.title, ial: block.ial });
-    }
-    if (offset + 8192 < blocks.length) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  }
+  const visit = workSlices(signal);
+  await visit(blocks.length, (i) => {
+    const block = blocks[i];
+
+    if (block.title || block.ial.includes("name=") || block.ial.includes("alias="))
+      names.push({ id: block.id, title: block.title, ial: block.ial });
+  });
   signal.throwIfAborted();
   return names;
 }

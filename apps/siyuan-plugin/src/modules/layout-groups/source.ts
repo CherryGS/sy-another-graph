@@ -1,3 +1,4 @@
+import { workSlices } from "../../shared/lib/work-slices";
 import type { GraphLike } from "../../core/graph/graph-lookups";
 import type { GraphEdge, GraphNode } from "../../core/graph/types";
 import { isBlock } from "../../core/scope/filter-types";
@@ -6,32 +7,28 @@ import { isBlock } from "../../core/scope/filter-types";
 export async function compactSetSource(data: GraphLike, signal: AbortSignal): Promise<GraphLike> {
   const nodes: GraphNode[] = [],
     edges: GraphEdge[] = [];
-  for (let offset = 0; offset < data.nodes.length; offset += 8192) {
-    signal.throwIfAborted();
-    for (const node of data.nodes.slice(offset, offset + 8192)) {
-      if (!isBlock(node)) continue;
-      nodes.push({
-        id: node.id,
-        index: node.index,
-        blockType: node.blockType,
-        parentId: node.parentId,
-        rootId: node.rootId,
-        label: "",
-        notebook: "",
-        path: "",
-      });
-    }
-    if (offset + 8192 < data.nodes.length)
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  }
-  for (let offset = 0; offset < data.edges.length; offset += 16384) {
-    signal.throwIfAborted();
-    for (const edge of data.edges.slice(offset, offset + 16384))
-      if (edge.kind === "hierarchy")
-        edges.push({ source: edge.source, target: edge.target, kind: "hierarchy", weight: 1 });
-    if (offset + 16384 < data.edges.length)
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  }
+  const visit = workSlices(signal);
+  await visit(data.nodes.length, (i) => {
+    const node = data.nodes[i];
+
+    if (!isBlock(node)) return;
+    nodes.push({
+      id: node.id,
+      index: node.index,
+      blockType: node.blockType,
+      parentId: node.parentId,
+      rootId: node.rootId,
+      label: "",
+      notebook: "",
+      path: "",
+    });
+  });
+  await visit(data.edges.length, (i) => {
+    const edge = data.edges[i];
+
+    if (edge.kind === "hierarchy")
+      edges.push({ source: edge.source, target: edge.target, kind: "hierarchy", weight: 1 });
+  });
   signal.throwIfAborted();
   return { nodes, edges };
 }

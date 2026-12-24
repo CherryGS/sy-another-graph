@@ -44,7 +44,7 @@ describe("bounded content exclusion tasks", () => {
       new AbortController().signal,
       () => worker,
     );
-    await Promise.resolve();
+    await vi.waitFor(() => expect(worker.messages).toHaveLength(1), { interval: 1 });
     expect(worker.messages[0].source.nodes[0].label).toBe("2026-09");
     worker.emit({ kind: "result", result });
     expect(await pending).toEqual(result);
@@ -64,7 +64,7 @@ describe("bounded content exclusion tasks", () => {
       const failure = expect(pending).rejects.toMatchObject({
         detail: { code: "contentExclusions.timeout" },
       });
-      await Promise.resolve();
+      await vi.waitFor(() => expect(worker.messages).toHaveLength(1), { interval: 1 });
       await vi.advanceTimersByTimeAsync(CONTENT_EXCLUSION_TIMEOUT_MS);
       await failure;
       expect(worker.terminate).toHaveBeenCalledOnce();
@@ -76,7 +76,7 @@ describe("bounded content exclusion tasks", () => {
         new AbortController().signal,
         () => replacement,
       );
-      await Promise.resolve();
+      await vi.waitFor(() => expect(replacement.messages).toHaveLength(1), { interval: 1 });
       replacement.emit({ kind: "result", result });
       expect(await retry).toEqual(result);
       expect(vi.getTimerCount()).toBe(0);
@@ -97,7 +97,7 @@ describe("bounded content exclusion tasks", () => {
     );
     const preview = resolveContentExclusions(data, rules, controller.signal, () => previewWorker);
     const canceled = expect(preview).rejects.toMatchObject({ name: "AbortError" });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(previewWorker.messages).toHaveLength(1), { interval: 1 });
     controller.abort();
     await canceled;
     expect(previewWorker.terminate).toHaveBeenCalledOnce();
@@ -142,7 +142,7 @@ describe("bounded content exclusion tasks", () => {
     const failure = expect(pending).rejects.toMatchObject({
       detail: { code: "contentExclusions.failed" },
     });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(worker.messages).toHaveLength(1), { interval: 1 });
     worker.dispatchEvent(new Event(type));
     await failure;
     expect(worker.terminate).toHaveBeenCalledOnce();

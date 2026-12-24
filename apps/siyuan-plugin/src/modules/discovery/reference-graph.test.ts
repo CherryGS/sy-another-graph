@@ -52,6 +52,36 @@ function fixture() {
   } satisfies GraphDataset;
 }
 describe("scoped document reference preparation", () => {
+  it("merges shuffled documents across partial runs without changing reference identities", async () => {
+    const graph = projectGraph(fixture(), DEFAULT_FILTERS);
+    const nodes = Array.from({ length: 6101 }, (_, i) => ({
+      ...graph.nodes[0],
+      id: String((i * 37) % 6101),
+      index: i * 7,
+      blockType: i % 5 ? "d" : "p",
+    }));
+    const edge = {
+      ...graph.edges[0],
+      kind: "reference" as const,
+      source: nodes[1].index,
+      target: nodes[6099].index,
+    };
+    const index = await prepareReferences(
+      { ...graph, nodes, edges: [edge] },
+      new AbortController().signal,
+    );
+    const expected = nodes
+      .filter((node) => node.blockType === "d")
+      .map((node) => node.id)
+      .sort();
+    expect(index.documents.map((n) => n.id)).toEqual(expected);
+    expect([...index.endpoints]).toEqual([
+      expected.indexOf(nodes[1].id),
+      expected.indexOf(nodes[6099].id),
+    ]);
+    expect([...index.pairs.values()][0][0]).toBe(edge);
+  });
+
   it("keeps search representatives from importing outside sibling citations or non-reference relationships", async () => {
     const data = fixture();
     const graph = projectGraph(data, DEFAULT_FILTERS, new Set(["a-hit", "b-hit", "X", "Y"]));

@@ -1,3 +1,4 @@
+import { workSlices } from "../../shared/lib/work-slices";
 import { message, MessageError } from "../../core/diagnostics/message";
 import type { GraphNode } from "../../core/graph/types";
 import type { GraphLike } from "../../core/graph/graph-lookups";
@@ -20,15 +21,15 @@ export async function compactSetNodes(
   signal: AbortSignal,
 ): Promise<MatchNode[]> {
   const result: MatchNode[] = [];
-  for (let offset = 0; offset < nodes.length; offset += 8192) {
-    signal.throwIfAborted();
-    for (const node of nodes.slice(offset, offset + 8192))
-      result.push({
-        id: node.id,
-        title: node.blockType === "d" ? (node.content ?? node.label) : node.label,
-      });
-    if (offset + 8192 < nodes.length) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  }
+  const visit = workSlices(signal);
+  await visit(nodes.length, (i) => {
+    const node = nodes[i];
+
+    result.push({
+      id: node.id,
+      title: node.blockType === "d" ? (node.content ?? node.label) : node.label,
+    });
+  });
   signal.throwIfAborted();
   return result;
 }

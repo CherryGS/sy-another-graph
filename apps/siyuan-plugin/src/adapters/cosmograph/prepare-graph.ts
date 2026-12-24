@@ -1,3 +1,4 @@
+import { workSlices } from "../../shared/lib/work-slices";
 import { message as msg, MessageError } from "../../core/diagnostics/message";
 import type { CosmographConfig } from "@cosmograph/cosmograph";
 import type { CanvasEdge, CanvasNode } from "../../workbench/presentation/types";
@@ -5,14 +6,6 @@ import { nodeColor } from "../../workbench/presentation/node-colors";
 import { SEARCH_MATCH_RING_COLOR } from "../../workbench/presentation/search-origins";
 import { searchNodeOrigin, type SearchOrigins } from "../../modules/search/origins";
 import { EDGE_KINDS, type GraphEncoder, type GraphIPC } from "./preparation-protocol";
-
-const CHUNK_SIZE = 8192;
-
-async function yieldToBrowser(signal: AbortSignal) {
-  signal.throwIfAborted();
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  signal.throwIfAborted();
-}
 
 export interface PreparedGraph {
   config: CosmographConfig;
@@ -37,7 +30,7 @@ async function encodeInputs(
   encode: GraphEncoder,
   searchOrigins?: SearchOrigins,
 ) {
-  signal.throwIfAborted();
+  const visit = workSlices(signal);
   const id = new Array<string>(nodes.length);
   const indexToLabel = new Array<string>(nodes.length);
   const notebook = new Array<string>(nodes.length);
@@ -50,34 +43,27 @@ async function encodeInputs(
   const originalToDense = new Map<number, number>();
   const idToIndex = new Map<string, number>();
 
-  for (let offset = 0; offset < nodes.length; offset += CHUNK_SIZE) {
-    await yieldToBrowser(signal);
-    for (
-      let position = offset;
-      position < Math.min(offset + CHUNK_SIZE, nodes.length);
-      position++
-    ) {
-      const node = nodes[position];
-      if (!node.id || idToIndex.has(node.id) || originalToDense.has(node.index)) {
-        throw new MessageError(msg("text.theGraphContainsEmptyOrDuplicateNodeIds"));
-      }
-      if (!Number.isSafeInteger(node.index) || node.index < 0) {
-        throw new MessageError(msg("text.theGraphContainsInvalidNodeIndices"));
-      }
-      id[position] = node.id;
-      indexToLabel[position] = node.label || node.id;
-      const origin = searchNodeOrigin(node.id, searchOrigins);
-      if (origin === "match" || origin === "projected-match") accentedPointIndices.push(position);
-      notebook[position] = node.notebook;
-      color[position] = nodeColor(node, "notebook");
-      branchColor[position] = nodeColor(node, "branch");
-      degreeColor[position] = nodeColor(node, "degree");
-      typeColor[position] = nodeColor(node, "type");
-      degree[position] = Number.isFinite(node.degree) ? Math.max(0, node.degree) : 0;
-      originalToDense.set(node.index, position);
-      idToIndex.set(node.id, position);
+  await visit(nodes.length, (position) => {
+    const node = nodes[position];
+    if (!node.id || idToIndex.has(node.id) || originalToDense.has(node.index)) {
+      throw new MessageError(msg("text.theGraphContainsEmptyOrDuplicateNodeIds"));
     }
-  }
+    if (!Number.isSafeInteger(node.index) || node.index < 0) {
+      throw new MessageError(msg("text.theGraphContainsInvalidNodeIndices"));
+    }
+    id[position] = node.id;
+    indexToLabel[position] = node.label || node.id;
+    const origin = searchNodeOrigin(node.id, searchOrigins);
+    if (origin === "match" || origin === "projected-match") accentedPointIndices.push(position);
+    notebook[position] = node.notebook;
+    color[position] = nodeColor(node, "notebook");
+    branchColor[position] = nodeColor(node, "branch");
+    degreeColor[position] = nodeColor(node, "degree");
+    typeColor[position] = nodeColor(node, "type");
+    degree[position] = Number.isFinite(node.degree) ? Math.max(0, node.degree) : 0;
+    originalToDense.set(node.index, position);
+    idToIndex.set(node.id, position);
+  });
 
   const sourceIndex = new Uint32Array(edges.length);
   const targetIndex = new Uint32Array(edges.length);
@@ -87,32 +73,25 @@ async function encodeInputs(
   const style = new Uint8Array(edges.length);
   const indexToEdge: CanvasEdge[] = [];
   let linkCount = 0;
-  for (let offset = 0; offset < edges.length; offset += CHUNK_SIZE) {
-    await yieldToBrowser(signal);
-    for (
-      let position = offset;
-      position < Math.min(offset + CHUNK_SIZE, edges.length);
-      position++
-    ) {
-      const edge = edges[position];
-      const from = originalToDense.get(edge.source);
-      const to = originalToDense.get(edge.target);
-      // The caller may filter nodes without rebuilding the original graph's edge list.
-      if (from === undefined || to === undefined) continue;
-      sourceIndex[linkCount] = from;
-      targetIndex[linkCount] = to;
-      const reference = edge.kind === "reference";
-      const hierarchy = edge.kind === "hierarchy";
-      colorIndex[linkCount] = EDGE_KINDS.indexOf(edge.kind);
-      weight[linkCount] = Number.isFinite(edge.weight) ? Math.max(1, edge.weight) : 1;
-      const emphasis = Math.min(1, Math.log2(weight[linkCount]) / 4);
-      width[linkCount] = reference ? 1.55 + emphasis * 0.8 : 0.95 + emphasis * 0.35;
-      style[linkCount] = edge.kind === "text-mention" ? 2 : hierarchy ? 1 : 0;
-      // Preserve the exact source edge, including self-loops and original provenance.
-      indexToEdge.push(edge);
-      linkCount++;
-    }
-  }
+  await visit(edges.length, (position) => {
+    const edge = edges[position];
+    const from = originalToDense.get(edge.source);
+    const to = originalToDense.get(edge.target);
+    // The caller may filter nodes without rebuilding the original graph's edge list.
+    if (from === undefined || to === undefined) return;
+    sourceIndex[linkCount] = from;
+    targetIndex[linkCount] = to;
+    const reference = edge.kind === "reference";
+    const hierarchy = edge.kind === "hierarchy";
+    colorIndex[linkCount] = EDGE_KINDS.indexOf(edge.kind);
+    weight[linkCount] = Number.isFinite(edge.weight) ? Math.max(1, edge.weight) : 1;
+    const emphasis = Math.min(1, Math.log2(weight[linkCount]) / 4);
+    width[linkCount] = reference ? 1.55 + emphasis * 0.8 : 0.95 + emphasis * 0.35;
+    style[linkCount] = edge.kind === "text-mention" ? 2 : hierarchy ? 1 : 0;
+    // Preserve the exact source edge, including self-loops and original provenance.
+    indexToEdge.push(edge);
+    linkCount++;
+  });
 
   signal.throwIfAborted();
   const ipc = await encode(
