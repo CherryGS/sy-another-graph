@@ -258,38 +258,48 @@ export function projectGraph<Rules extends GraphProjectionRules>(
     const representative = displayRepresentative(node, filters, boundary, byId);
     if (representative) eligibleIds.add(representative.id);
   }
-  const visible = data.nodes.filter((node) => eligibleIds.has(node.id));
-  const representatives = new Map(visible.map((node) => [node.id, node.id]));
+  const visible: GraphNode[] = [];
+  const representatives = new Map<string, string>();
+  // Dense display positions make pair keys independent of sparse native indices.
+  const positions = new Map<string, number>();
   for (const node of data.nodes) {
-    if (
-      candidates.has(node.id) &&
-      !eligibleIds.has(node.id) &&
-      isBlock(node) &&
-      node.rootId &&
-      eligibleIds.has(node.rootId)
-    )
-      representatives.set(node.id, node.rootId);
+    if (!eligibleIds.has(node.id)) continue;
+    positions.set(node.id, visible.length);
+    representatives.set(node.id, node.id);
+    visible.push(node);
   }
-  const grouped = new Map<string, GraphEdge>();
-  const add = (
-    source: GraphNode,
-    target: GraphNode,
-    edge: GraphEdge,
-    provenance: GraphProvenance[],
-  ) => {
-    const key = JSON.stringify([edge.kind, source.index, target.index]);
-    const previous = grouped.get(key);
+  // Display-only representatives must not import their own out-of-scope edges.
+  const endpoints = new Map<number, number>();
+  for (const node of data.nodes) {
+    if (!candidates.has(node.id)) continue;
+    let position = positions.get(node.id);
+    if (position === undefined && isBlock(node) && node.rootId) {
+      position = positions.get(node.rootId);
+      if (position !== undefined) representatives.set(node.id, node.rootId);
+    }
+    if (position !== undefined) endpoints.set(node.index, position);
+  }
+  const edges: GraphEdge[] = [];
+  const grouped = new Map<GraphEdge["kind"], Map<number | string, GraphEdge>>();
+  const numericPairs = Number.isSafeInteger(visible.length * visible.length);
+  const add = (from: number, to: number, edge: GraphEdge, provenance: GraphProvenance[]) => {
+    let pairs = grouped.get(edge.kind);
+    if (!pairs) grouped.set(edge.kind, (pairs = new Map()));
+    const key = numericPairs ? from * visible.length + to : `${from}:${to}`;
+    const previous = pairs.get(key);
     if (previous) {
       previous.weight += edge.weight;
-      previous.provenance!.push(...provenance);
+      for (const fact of provenance) previous.provenance!.push(fact);
     } else {
-      grouped.set(key, {
-        source: source.index,
-        target: target.index,
+      const projected = {
+        source: visible[from].index,
+        target: visible[to].index,
         kind: edge.kind,
         weight: edge.weight,
         provenance: [...provenance],
-      });
+      };
+      pairs.set(key, projected);
+      edges.push(projected);
     }
   };
   for (const edge of data.edges) {
@@ -297,20 +307,9 @@ export function projectGraph<Rules extends GraphProjectionRules>(
     // Derived candidates are attached after native eligibility and projection.
     if (edge.kind === "text-mention") continue;
     if (edge.kind === "reference" ? !filters.references : !filters.databases) continue;
-    const originalSource = byIndex.get(edge.source);
-    const originalTarget = byIndex.get(edge.target);
-    if (
-      !originalSource ||
-      !originalTarget ||
-      !candidates.has(originalSource.id) ||
-      !candidates.has(originalTarget.id)
-    )
-      continue;
-    const from = representatives.get(originalSource.id);
-    const to = representatives.get(originalTarget.id);
-    const source = from ? byId.get(from) : undefined;
-    const target = to ? byId.get(to) : undefined;
-    if (source && target) add(source, target, edge, provenanceOf(edge, byIndex));
+    const from = endpoints.get(edge.source);
+    const to = endpoints.get(edge.target);
+    if (from !== undefined && to !== undefined) add(from, to, edge, provenanceOf(edge, byIndex));
   }
   if (filters.hierarchy) {
     const parents = containment!.parents;
@@ -342,8 +341,8 @@ export function projectGraph<Rules extends GraphProjectionRules>(
             ...(viaIds.length ? { viaIds: [...viaIds].reverse() } : {}),
           };
           add(
-            parent,
-            node,
+            positions.get(parent.id)!,
+            positions.get(node.id)!,
             {
               source: parent.index,
               target: node.index,
@@ -359,7 +358,6 @@ export function projectGraph<Rules extends GraphProjectionRules>(
       }
     }
   }
-  const edges = [...grouped.values()];
   rememberProjection(candidates, data, {
     boundary,
     rules: {

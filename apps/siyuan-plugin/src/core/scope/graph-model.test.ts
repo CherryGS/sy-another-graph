@@ -97,6 +97,33 @@ it("opens native blocks without scanning relations and reuses logical targets ac
   expect(resolveOpenBlock("db", { ...data, edges: [] }, graph)).toBeNull();
 });
 
+it("groups directed pairs by kind in encounter order even for very sparse indices", () => {
+  const high = Number.MAX_SAFE_INTEGER - 1;
+  const data = dataset(
+    [node("a", high), node("b", 0), block("p", 100, "p", "a"), node("c", 1)],
+    [
+      ["a", "b"],
+      ["a", "b", "database-binding"],
+      ["p", "c"],
+      ["b", "a"],
+      ["p", "a"],
+      ["p", "b", "reference", 3],
+    ],
+  );
+  const graph = projectGraph(data, DEFAULT_FILTERS);
+  expect(
+    graph.edges.map(({ source, target, kind, weight }) => [source, target, kind, weight]),
+  ).toEqual([
+    [high, 0, "reference", 4],
+    [high, 0, "database-binding", 1],
+    [high, 1, "reference", 1],
+    [0, high, "reference", 1],
+    [high, high, "reference", 1],
+  ]);
+  expect(graph.edges[0].provenance?.map((fact) => fact.sourceId)).toEqual(["a", "p"]);
+  expect(data.edges[0].provenance).toHaveLength(1);
+});
+
 describe("temporary search result boundaries", () => {
   const data = dataset(
     [node("A", 0), node("B", 1), block("hit", 2, "p", "A"), block("outside", 3, "p", "A")],
