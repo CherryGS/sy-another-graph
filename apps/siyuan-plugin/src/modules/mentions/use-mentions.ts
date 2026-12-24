@@ -28,9 +28,11 @@ export function useMentions(
   const selected = mode === "selected" ? chosenIds : NO_SELECTION;
   const enabled = mode !== "off";
   const blocks = data?.mentionBlocks;
+  const nodes = data?.nodes,
+    edges = data?.edges;
   const scope = useMemo(
-    () => (enabled && data && graph ? mentionScope(data, graph) : null),
-    [enabled, data, graph],
+    () => (enabled && nodes && edges && graph ? mentionScope({ nodes, edges }, graph) : null),
+    [enabled, nodes, edges, graph],
   );
   const input = useMemo(
     () =>

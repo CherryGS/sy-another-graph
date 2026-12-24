@@ -90,6 +90,10 @@ export function useWorkbenchState() {
   const { workspace } = useWorkbenchServices();
   const source = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot);
   const data = source.data;
+  // Bind projection and its explanations to exactly the same immutable facts.
+  const nodes = data?.nodes,
+    edges = data?.edges;
+  const facts = useMemo(() => (nodes && edges ? { nodes, edges } : null), [nodes, edges]);
   const dataRef = workspace.dataRef;
   const load = workspace.refresh;
   const loading = sourceProgress(
@@ -206,12 +210,12 @@ export function useWorkbenchState() {
       searchIds,
     ],
   );
-  const contentExclusions = useContentExclusions(data, contentRules, 0, exclusionContext);
+  const contentExclusions = useContentExclusions(facts, contentRules, 0, exclusionContext);
   const baseGraph = useMemo(
     () =>
-      data && contentExclusions.excludedIds
+      facts && contentExclusions.excludedIds
         ? projectGraph(
-            data,
+            facts,
             {
               ...DEFAULT_FILTERS,
               notebook,
@@ -229,7 +233,7 @@ export function useWorkbenchState() {
           )
         : null,
     [
-      data,
+      facts,
       notebook,
       references,
       hierarchy,
@@ -284,6 +288,7 @@ export function useWorkbenchState() {
     chosenIds,
     direction,
     mentionsPending || source.refreshing,
+    engineError,
   );
   const discovery = useDiscovery(
     filters.references ? baseGraph : null,
@@ -380,7 +385,7 @@ export function useWorkbenchState() {
     [viewProjector, backgroundIds, chosenSet, filters.hideIsolated],
   );
   const sourceLookups = useMemo(() => (data ? getGraphLookups(data) : null), [data]);
-  const layoutGrouping = useLayoutGrouping(currentGraph, view.nodes, filters.grouping, data);
+  const layoutGrouping = useLayoutGrouping(currentGraph, view.nodes, filters.grouping, facts);
   const currentLookups = useMemo(
     () => (currentGraph ? getGraphLookups(currentGraph) : null),
     [currentGraph],
@@ -506,6 +511,7 @@ export function useWorkbenchState() {
 
   return {
     data,
+    facts,
     baseGraph,
     currentGraph,
     layeredLayout,

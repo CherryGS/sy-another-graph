@@ -1,6 +1,6 @@
 import { message, type Message } from "../diagnostics/message";
-import { getGraphLookups } from "../graph/graph-lookups";
-import type { GraphDataset, GraphEdgeKind, GraphNode } from "../graph/types";
+import { getGraphLookups, type GraphLike } from "../graph/graph-lookups";
+import type { GraphEdgeKind, GraphNode } from "../graph/types";
 import type { CurrentGraph, GraphView } from "./graph-model";
 import { displayRepresentative, projectionContext, sourceRejection } from "./source-eligibility";
 
@@ -11,7 +11,7 @@ export interface NodeExplanation {
 }
 
 export function explainNode(
-  data: GraphDataset,
+  data: GraphLike,
   graph: CurrentGraph,
   view: GraphView,
   backgroundIds: ReadonlySet<string>,
@@ -81,7 +81,7 @@ export interface RelationExplanation {
 
 /** Direct source facts and projected connections are reported separately. */
 export function explainRelation(
-  data: GraphDataset,
+  data: GraphLike,
   graph: CurrentGraph,
   fromId: string,
   toId: string,

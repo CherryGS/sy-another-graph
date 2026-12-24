@@ -35,15 +35,18 @@ export function useWorkbenchFilters(
   const search = temporary?.snapshot;
   const filters = temporary?.filters ?? state.normal;
   const matchedIds = temporary?.ids;
+  const nodes = data?.nodes,
+    edges = data?.edges;
   const searchIds = useMemo(
-    () => (data && matchedIds ? searchAncestorIds(data, matchedIds) : matchedIds),
-    [data, matchedIds],
+    () =>
+      nodes && edges && matchedIds ? searchAncestorIds({ nodes, edges }, matchedIds) : matchedIds,
+    [nodes, edges, matchedIds],
   );
   const missing = useMemo(() => {
-    if (!search || !data) return [];
-    const source = getGraphLookups(data).byId;
+    if (!search || !nodes || !edges) return [];
+    const source = getGraphLookups({ nodes, edges }).byId;
     return search.ids.filter((id) => !source.has(id));
-  }, [search, data]);
+  }, [search, nodes, edges]);
   const retriedSearch = useRef<string | null>(null);
   useEffect(() => {
     // Reuse a fresh workspace snapshot. Only missing results justify a full

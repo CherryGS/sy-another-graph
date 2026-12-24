@@ -46,6 +46,100 @@ function deferred<T>() {
 }
 
 describe("workspace source ownership", () => {
+  it("publishes fresh read metadata but shares only equivalent graph and text inputs", async () => {
+    const first = dataset("first");
+    first.nodes = [
+      { id: "a", index: 0, label: "A", path: "", notebook: "book" },
+      { id: "b", index: 1, label: "B", path: "", notebook: "book" },
+    ];
+    first.notebooks = [{ id: "book", name: "Book" }];
+    first.mentionBlocks = [
+      { id: "a", rootId: "a", type: "p", title: "", ial: "", markdown: "text" },
+    ];
+    first.edges = [
+      {
+        kind: "reference",
+        source: 0,
+        target: 1,
+        weight: 1,
+        provenance: [{ sourceId: "p", targetId: "b", kind: "reference", weight: 1 }],
+      },
+    ];
+    const next = {
+      ...structuredClone(first),
+      loadedAt: "second",
+      loadMs: 17,
+      skippedReferences: 3,
+    };
+    const evidence = structuredClone(next);
+    evidence.edges[0].provenance![0].sourceId = "other";
+    evidence.mentionBlocks![0].markdown = "new text";
+    const fields = structuredClone(evidence);
+    fields.nodes[0].emptyDocument = true;
+    fields.notebooks[0].name = "Updated";
+    fields.edges[0].provenance![0].viaIds = ["x", "y"];
+    const reordered = structuredClone(fields);
+    reordered.edges[0].provenance![0].viaIds!.reverse();
+    delete reordered.mentionBlocks;
+    const reader = vi.fn<GraphSource>();
+    for (const item of [first, next, evidence, fields, reordered])
+      reader.mockResolvedValueOnce(item);
+    const store = new SourceStore(reader, scheduling());
+    await store.refresh();
+    const same = (await store.refresh())!;
+    expect(same).toMatchObject({ loadedAt: "second", loadMs: 17, skippedReferences: 3 });
+    for (const key of ["nodes", "edges", "notebooks", "mentionBlocks"] as const)
+      expect(same[key]).toBe(first[key]);
+    const changed = (await store.refresh())!;
+    expect(changed.nodes).toBe(first.nodes);
+    expect(changed.edges).toBe(evidence.edges);
+    expect(changed.mentionBlocks).toBe(evidence.mentionBlocks);
+    const added = (await store.refresh())!;
+    expect(added.nodes).toBe(fields.nodes);
+    expect(added.edges).toBe(fields.edges);
+    expect(added.notebooks).toBe(fields.notebooks);
+    expect(added.mentionBlocks).toBe(changed.mentionBlocks);
+    const last = (await store.refresh())!;
+    expect(last.edges).toBe(reordered.edges);
+    expect(last.mentionBlocks).toBeUndefined();
+    expect(store.getSnapshot().revision).toBe(5);
+    expect(reader).toHaveBeenCalledTimes(5);
+    store.dispose();
+  });
+
+  it("does not publish a partially compared snapshot after disposal", async () => {
+    const schedule = scheduling();
+    const first = dataset("first");
+    first.nodes = Array.from({ length: 600 }, (_, index) => ({
+      id: String(index),
+      index,
+      label: "",
+      path: "",
+      notebook: "",
+    }));
+    const store = new SourceStore(
+      vi
+        .fn<GraphSource>()
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(structuredClone(first)),
+      schedule,
+    );
+    await store.refresh();
+    let time = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => (time += 5));
+    const pause = vi.fn(async () => store.dispose());
+    vi.stubGlobal("scheduler", { yield: pause });
+    try {
+      await expect(store.refresh()).resolves.toBeUndefined();
+      expect(pause).toHaveBeenCalledOnce();
+      expect(store.getSnapshot().data).toBeNull();
+      expect(store.getSnapshot().revision).toBe(1);
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("coalesces parallel view refreshes and survives one view unsubscribing", async () => {
     const read = deferred<GraphDataset>();
     const reader = vi.fn(() => read.promise);

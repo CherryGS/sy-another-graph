@@ -50,10 +50,7 @@ export function useDiscovery(
   const [open, setOpen] = useState(false);
   const [rule, setRule] = useState<DiscoveryRule>("shared-targets");
   const [retry, setRetry] = useState(0);
-  const preparation = useMemo(
-    () => ({ graph: open && !waiting ? graph : null, retry }),
-    [graph, open, waiting, retry],
-  );
+  const preparation = useMemo(() => ({ graph: open ? graph : null, retry }), [graph, open, retry]);
   const [prepared, setPrepared] = useState<{
     input: typeof preparation;
     index?: ReferenceGraph;
@@ -62,6 +59,11 @@ export function useDiscovery(
   useEffect(() => {
     if (!preparation.graph) {
       // eslint-disable-next-line react/set-state-in-effect -- Dispose the closed/stale source preparation.
+      setPrepared(null);
+      return;
+    }
+    if (prepared?.input === preparation) return;
+    if (waiting) {
       setPrepared(null);
       return;
     }
@@ -75,7 +77,7 @@ export function useDiscovery(
           setPrepared({ input: preparation, error: failureOf(error) });
       });
     return () => controller.abort();
-  }, [preparation]);
+  }, [preparation, waiting, prepared?.input]);
   const current = prepared?.input === preparation ? prepared : null;
   const index = current?.index;
   const chosenKey = JSON.stringify([...chosenIds].sort());

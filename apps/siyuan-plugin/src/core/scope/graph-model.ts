@@ -186,7 +186,7 @@ function provenanceOf(edge: GraphEdge, byIndex: ReadonlyMap<number, GraphNode>):
  * to represent an in-scope hidden block does not import its outside source edges.
  */
 export function projectGraph<Rules extends GraphProjectionRules>(
-  data: GraphDataset,
+  data: GraphLike,
   filters: Rules,
   searchIds?: ReadonlySet<string>,
   contentExclusions?: ReadonlySet<string>,
@@ -524,6 +524,30 @@ export function createViewProjector(graph: CurrentGraph): GraphViewProjector {
       return previous;
     },
   };
+}
+
+/** The traversal engine reads only directed endpoints. Check both ID mappings
+ * before reusing its dense results against a fresh projection. */
+export function matchesNumericTopology(
+  graph: GraphView,
+  topology: ReturnType<typeof numericTopology>,
+) {
+  const { denseToSource, idToDense, endpoints } = topology;
+  if (graph.nodes.length !== denseToSource.length || graph.edges.length * 2 !== endpoints.length)
+    return false;
+  for (let i = 0; i < graph.nodes.length; i++) {
+    const node = graph.nodes[i];
+    if (denseToSource[i] !== node.index || idToDense.get(node.id) !== i) return false;
+  }
+  for (let i = 0; i < graph.edges.length; i++) {
+    const edge = graph.edges[i];
+    if (
+      denseToSource[endpoints[2 * i]] !== edge.source ||
+      denseToSource[endpoints[2 * i + 1]] !== edge.target
+    )
+      return false;
+  }
+  return true;
 }
 
 /** Engine indices describe this projection only, independent of source indices. */

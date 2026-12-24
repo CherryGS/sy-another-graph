@@ -14,12 +14,13 @@ export function useLayeredLayout(
   chosenIds: readonly string[],
   direction: GraphDirection,
   waiting: boolean,
+  engineError = "",
 ) {
   const chosenKey = JSON.stringify([...chosenIds].sort());
   const [queries] = useState(() => new LatestQuery<Uint32Array>());
   const input = useMemo(
-    () => ({ graph, loaded, enabled, chosenKey, direction, waiting }),
-    [graph, loaded, enabled, chosenKey, direction, waiting],
+    () => ({ graph, loaded, enabled, chosenKey, direction }),
+    [graph, loaded, enabled, chosenKey, direction],
   );
   const [result, setResult] = useState<{
     input: typeof input;
@@ -27,7 +28,8 @@ export function useLayeredLayout(
     error?: Failure;
   } | null>(null);
   useEffect(() => {
-    const { graph, loaded, enabled, chosenKey, direction, waiting } = input;
+    const { graph, loaded, enabled, chosenKey, direction } = input;
+    if (result?.input === input) return;
     if (!enabled || !graph || !loaded || loaded.graph !== graph || waiting || chosenKey === "[]") {
       // eslint-disable-next-line react/set-state-in-effect -- Release an obsolete analysis when its source/seed request is unavailable.
       setResult(null);
@@ -58,11 +60,12 @@ export function useLayeredLayout(
       active = false;
       queries.cancel();
     };
-  }, [input, queries]);
+  }, [input, queries, waiting, result?.input]);
   const current = result?.input === input ? result : null;
+  const requested = enabled && !!graph && chosenIds.length > 0;
   return {
     layers: current?.layers,
-    error: current?.error,
-    pending: enabled && !!graph && chosenIds.length > 0 && !current,
+    error: requested && engineError ? engineError : current?.error,
+    pending: requested && !current && !engineError,
   };
 }

@@ -25,6 +25,7 @@ function graph(): CurrentGraph {
 it("disposes replaced engines and forgets prior failures across removal and retry", async () => {
   const a = graph(),
     b = graph();
+  b.nodes[0].index = 17;
   const first = { load: vi.fn().mockResolvedValue({}), dispose: vi.fn() };
   const failed = { load: vi.fn().mockRejectedValue(new Error("broken")), dispose: vi.fn() };
   let resolve!: () => void;
@@ -57,6 +58,74 @@ it("disposes replaced engines and forgets prior failures across removal and retr
   expect(report).toHaveBeenCalledOnce();
 });
 
+it("reuses the idle traversal index only for identical IDs, mappings and directed endpoints", async () => {
+  const initial = graph();
+  initial.edges = [{ source: 0, target: 1, kind: "reference", weight: 1 }];
+  const engines = Array.from({ length: 4 }, () => ({
+    load: vi.fn().mockResolvedValue({}),
+    dispose: vi.fn(),
+  }));
+  for (const engine of engines) createEngine.mockReturnValueOnce(engine);
+  const report = vi.fn();
+  const hook = renderHook((g: CurrentGraph) => useGraphEngine(g, report), {
+    initialProps: initial,
+  });
+  await act(async () => {});
+  const first = hook.result.current.loaded!;
+  const fresh = structuredClone(initial);
+  fresh.nodes[1].label = "new title";
+  fresh.edges[0].weight = 4;
+  fresh.edges[0].provenance = [{ kind: "reference", weight: 4, sourceId: "other", targetId: "b" }];
+  await act(async () => hook.rerender(fresh));
+  expect(hook.result.current.loaded?.graph).toBe(fresh);
+  expect(hook.result.current.loaded?.engine).toBe(first.engine);
+  expect(hook.result.current.loaded?.topology).toBe(first.topology);
+  expect(engines[0].dispose).not.toHaveBeenCalled();
+  const reversed = structuredClone(fresh);
+  reversed.edges[0].source = 1;
+  reversed.edges[0].target = 0;
+  await act(async () => hook.rerender(reversed));
+  expect(engines[1].load).toHaveBeenCalledWith(3, Uint32Array.of(1, 0));
+  const renamed = structuredClone(reversed);
+  renamed.nodes[2].id = "new-id";
+  await act(async () => hook.rerender(renamed));
+  expect(engines[2].load).toHaveBeenCalledOnce();
+  const remapped = structuredClone(renamed);
+  remapped.nodes[2].index = 37;
+  await act(async () => hook.rerender(remapped));
+  expect(engines[3].load).toHaveBeenCalledOnce();
+});
+
+it("retires pending work even when a replacement graph has identical endpoints", async () => {
+  const initial = graph();
+  let interrupt!: (error: Error) => void;
+  const first = {
+    load: vi.fn().mockResolvedValue({}),
+    shortestPath: () =>
+      new Promise((_, reject) => {
+        interrupt = reject;
+      }),
+    dispose: vi.fn(() => interrupt(new EngineInterrupted("retired"))),
+  };
+  const second = { load: vi.fn().mockResolvedValue({}), dispose: vi.fn() };
+  createEngine.mockReturnValueOnce(first).mockReturnValueOnce(second);
+  const report = vi.fn();
+  const hook = renderHook((g: CurrentGraph) => useGraphEngine(g, report), {
+    initialProps: initial,
+  });
+  await act(async () => {});
+  const pending = hook.result.current.loaded!.engine.shortestPath(0, 2, "both");
+  const rejected = expect(pending).rejects.toThrow("retired");
+  const fresh = structuredClone(initial);
+  fresh.nodes[0].label = "updated";
+  await act(async () => hook.rerender(fresh));
+  await rejected;
+  expect(first.dispose).toHaveBeenCalledOnce();
+  expect(second.load).toHaveBeenCalledOnce();
+  expect(hook.result.current.loaded?.graph).toBe(fresh);
+  expect(report).not.toHaveBeenCalled();
+});
+
 it("offers a manual retry with the same topology after a failed automatic replacement", async () => {
   const g = graph();
   const first = {
@@ -84,6 +153,17 @@ it("offers a manual retry with the same topology after a failed automatic replac
   expect(hook.result.current.loaded?.topology).toBe(original.topology);
   expect(manual.load.mock.calls[0][1]).toBe(original.topology.endpoints);
   expect(hook.result.current.error).toBe("");
+});
+
+it("stops showing pending layers after engine failure until a retry starts", () => {
+  const g = graph();
+  const hook = renderHook(
+    (error: string) => useLayeredLayout(g, null, true, ["a"], "both", false, error),
+    { initialProps: "broken" },
+  );
+  expect(hook.result.current).toMatchObject({ pending: false, error: "broken" });
+  hook.rerender("");
+  expect(hook.result.current).toMatchObject({ pending: true, error: undefined });
 });
 
 it("runs the latest layer request only and drops queued work on disable", async () => {
@@ -116,4 +196,25 @@ it("runs the latest layer request only and drops queued work on disable", async 
   await act(async () => finish[1](Uint32Array.of(2, 1, 0)));
   expect(distances).toHaveBeenCalledTimes(2);
   expect(hook.result.current.pending).toBe(false);
+});
+
+it("keeps finished layer results through a refresh with unchanged inputs", async () => {
+  const g = graph();
+  const distances = vi.fn().mockResolvedValue(Uint32Array.of(0, 1, 2));
+  const loaded = {
+    graph: g,
+    topology: numericTopology(g),
+    engine: { distances, neighborhood: vi.fn(), shortestPath: vi.fn() },
+  };
+  const hook = renderHook(
+    (waiting: boolean) => useLayeredLayout(g, loaded, true, ["a"], "both", waiting),
+    { initialProps: false },
+  );
+  await act(async () => {});
+  const previous = hook.result.current.layers;
+  expect(previous?.maxDistance).toBe(2);
+  hook.rerender(true);
+  hook.rerender(false);
+  expect(hook.result.current.layers).toBe(previous);
+  expect(distances).toHaveBeenCalledOnce();
 });

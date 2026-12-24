@@ -1,6 +1,7 @@
 import type { GraphDataset } from "../../core/graph/types";
 import type { SourceProgress } from "../../core/diagnostics/progress";
 import { SourceRefresh, type RefreshScheduler } from "./source-refresh";
+import { reuseSnapshotInputs } from "./reuse-snapshot";
 
 export type GraphSource = (
   signal: AbortSignal,
@@ -76,7 +77,10 @@ export class SourceStore {
           if (owns()) this.publish({ progress });
         });
       })
-      .then((data) => {
+      .then(async (fresh) => {
+        if (!owns()) return undefined;
+        const previous = this.state.data;
+        const data = previous ? await reuseSnapshotInputs(previous, fresh, abort.signal) : fresh;
         if (!owns()) return undefined;
         succeeded = true;
         this.publish({ data, revision: this.state.revision + 1 });

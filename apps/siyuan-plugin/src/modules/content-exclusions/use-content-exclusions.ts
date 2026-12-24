@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { failureOf, type Failure } from "../../core/diagnostics/message";
-import type { GraphDataset } from "../../core/graph/types";
+import type { GraphLike } from "../../core/graph/graph-lookups";
 import { useLocale } from "../../shared/i18n/react";
 import { text } from "../../shared/i18n/runtime";
 import { resolveContentExclusions } from "./client";
@@ -12,7 +12,7 @@ const EMPTY_RESULT: ContentExclusionResult = { ids: [], matchedRoots: 0, documen
 
 /** Separate instances isolate editable previews from the applied source boundary. */
 export function useContentExclusions(
-  data: GraphDataset | null,
+  data: GraphLike | null,
   rules: readonly ContentExclusionRule[] | null,
   delay = 0,
   context?: ExclusionContext,

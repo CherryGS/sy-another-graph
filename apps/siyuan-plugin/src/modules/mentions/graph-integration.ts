@@ -1,11 +1,11 @@
-import { getGraphLookups } from "../../core/graph/graph-lookups";
+import { getGraphLookups, type GraphLike } from "../../core/graph/graph-lookups";
 import { isBlock, type CurrentGraph } from "../../core/scope/graph-model";
-import type { GraphDataset, GraphEdge } from "../../core/graph/types";
+import type { GraphEdge } from "../../core/graph/types";
 import type { MentionScope } from "./types";
 
 /** Only actual eligible sources enter matching; display-only document
  * representatives never import their outside body or names into the scope. */
-export function mentionScope(data: GraphDataset, graph: CurrentGraph): MentionScope {
+export function mentionScope(data: GraphLike, graph: CurrentGraph): MentionScope {
   const sources = getGraphLookups(data).byId;
   const visible = getGraphLookups(graph).byId;
   const entries: MentionScope["entries"] = [];

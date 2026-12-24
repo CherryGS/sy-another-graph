@@ -86,7 +86,7 @@ export function FilterExplanation({
   const [to, setTo] = useState("");
   const [submitted, setSubmitted] = useState<{ from: string; to: string } | null>(null);
   const id = useId();
-  const { data, currentGraph, view, backgroundIds } = state;
+  const { facts: data, currentGraph, view, backgroundIds } = state;
   const result = useMemo(
     () =>
       data && currentGraph && submitted

@@ -11,6 +11,7 @@ export function engineSession(
   let engine: GraphEngine | undefined;
   let recovery: Promise<void> | undefined;
   let closed = false;
+  let outstanding = 0;
 
   function dispose() {
     closed = true;
@@ -46,7 +47,7 @@ export function engineSession(
     }
   }
 
-  async function query<T>(
+  async function execute<T>(
     run: (worker: GraphEngine) => Promise<T>,
     current?: () => boolean,
   ): Promise<T> {
@@ -70,6 +71,15 @@ export function engineSession(
     }
   }
 
+  async function query<T>(run: (worker: GraphEngine) => Promise<T>, current?: () => boolean) {
+    outstanding++;
+    try {
+      return await execute(run, current);
+    } finally {
+      outstanding--;
+    }
+  }
+
   const queries: GraphQueries = {
     neighborhood: (seeds, direction, depth, limit, current) =>
       query((e) => e.neighborhood(seeds, direction, depth, limit), current),
@@ -77,7 +87,7 @@ export function engineSession(
       query((e) => e.shortestPath(source, target, direction), current),
     distances: (seeds, direction, current) => query((e) => e.distances(seeds, direction), current),
   };
-  return { initialize, queries, dispose };
+  return { initialize, queries, dispose, idle: () => !closed && !recovery && !outstanding };
 }
 
 export type GraphQueries = Pick<GraphEngine, "neighborhood" | "shortestPath" | "distances">;

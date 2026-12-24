@@ -1,4 +1,5 @@
-import type { GraphDataset, GraphNode } from "../graph/types";
+import type { GraphNode } from "../graph/types";
+import type { GraphLike } from "../graph/graph-lookups";
 import { isBlock, isTypeHidden, nodeType } from "./filter-types";
 import type { NativeRelationSpec, ProjectionSpec } from "./rules";
 
@@ -56,11 +57,11 @@ export interface ProjectionContext {
 
 // Derived mention graphs retain sourceIds identity, so their trace uses the exact
 // native projection inputs. No per-node trace objects or second graph are built.
-const sourceIdentities = new WeakMap<GraphDataset, object>();
+const sourceIdentities = new WeakMap<GraphLike, object>();
 const contexts = new WeakMap<ReadonlySet<string>, ProjectionContext & { sourceIdentity: object }>();
 export function rememberProjection(
   sourceIds: ReadonlySet<string>,
-  source: GraphDataset,
+  source: GraphLike,
   context: ProjectionContext,
 ): void {
   let sourceIdentity = sourceIdentities.get(source);
@@ -74,7 +75,7 @@ export function rememberProjection(
 }
 export function projectionContext(
   sourceIds: ReadonlySet<string>,
-  source: GraphDataset,
+  source: GraphLike,
 ): ProjectionContext | undefined {
   const context = contexts.get(sourceIds);
   return context?.sourceIdentity === sourceIdentities.get(source) ? context : undefined;

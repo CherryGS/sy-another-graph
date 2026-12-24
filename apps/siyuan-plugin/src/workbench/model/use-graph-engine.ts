@@ -4,7 +4,11 @@ import { useLocale } from "../../shared/i18n/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { engineSession, type GraphQueries } from "../../application/sessions/engine-session";
 import { useWorkbenchServices } from "./services";
-import { numericTopology, type CurrentGraph } from "../../core/scope/graph-model";
+import {
+  matchesNumericTopology,
+  numericTopology,
+  type CurrentGraph,
+} from "../../core/scope/graph-model";
 
 export interface LoadedGraphEngine {
   graph: CurrentGraph;
@@ -19,13 +23,29 @@ export function useGraphEngine(
   useLocale();
   const { createEngine } = useWorkbenchServices();
   const [retry, setRetry] = useState(0);
-  const topology = useMemo(() => graph && numericTopology(graph), [graph]);
+  const [binding, setBinding] = useState(() => ({
+    graph,
+    topology: graph && numericTopology(graph),
+  }));
+  const { topology } = binding;
   const input = useMemo(() => ({ topology, retry }), [topology, retry]);
   const [state, setState] = useState<{
     input: typeof input;
     engine?: GraphQueries;
+    idle?: () => boolean;
     failure?: Failure;
   }>({ input });
+  if (binding.graph !== graph) {
+    // Never carry a pending query or recovery across revisions. A label, evidence
+    // or weight change can reuse an idle CSR while exposing the new graph.
+    const reusable =
+      graph &&
+      topology &&
+      state.input === input &&
+      state.idle?.() &&
+      matchesNumericTopology(graph, topology);
+    setBinding({ graph, topology: reusable ? topology : graph && numericTopology(graph) });
+  }
   if (state.input !== input) setState({ input });
   const current = useRef<LoadedGraphEngine | null>(null);
   const loaded = useMemo(() => {
@@ -56,7 +76,7 @@ export function useGraphEngine(
     );
     void session.initialize().then(
       () => {
-        if (active) setState({ input, engine: session.queries });
+        if (active) setState({ input, engine: session.queries, idle: session.idle });
       },
       () => {
         // The session reports terminal failures through the same callback as queries.
