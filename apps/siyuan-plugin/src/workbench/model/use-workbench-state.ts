@@ -58,6 +58,33 @@ type ExplorationResult = ExplorationSummary & {
   indices: Set<number>;
 };
 
+// Keep mount-lifetime closures independent of the render that first supplied graph data.
+function useGraphEntry(
+  requests: ExplorationRequest,
+  setSelection: (value: typeof EMPTY_SELECTION) => void,
+  setInspectedEdge: (value: null) => void,
+  setExploration: (value: null) => void,
+  setBusy: (value: boolean) => void,
+  setFitRequest: React.Dispatch<React.SetStateAction<number>>,
+) {
+  useEffect(() => {
+    const ownership = requests;
+    return () => {
+      ownership.cancel();
+    };
+  }, [requests]);
+
+  return useCallback(() => {
+    requests.cancel();
+    setSelection({ ...EMPTY_SELECTION });
+    setInspectedEdge(null);
+    setExploration(null);
+    setBusy(false);
+    setFitRequest((value) => value + 1);
+    window.location.hash = "#/";
+  }, [requests, setSelection, setInspectedEdge, setExploration, setBusy, setFitRequest]);
+}
+
 export function useWorkbenchState() {
   useLocale();
   const { workspace } = useWorkbenchServices();
@@ -79,7 +106,7 @@ export function useWorkbenchState() {
   const [direction, setDirection] = useState<GraphDirection>("both");
   const [exploration, setExploration] = useState<ExplorationResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const requests = useRef(new ExplorationRequest());
+  const [requests] = useState(() => new ExplorationRequest());
   const { preferences, setPreferences } = useVisualPreferences();
   const [legacyGrouping] = useState(() => preferences.legacyGrouping);
   const { showLabels, showLinks, pointSize, colorBy, graphSettings } = preferences;
@@ -111,27 +138,19 @@ export function useWorkbenchState() {
     setFitRequest((value) => value + 1);
   }, [data]);
   useEffect(() => {
-    const ownership = requests.current;
-    return () => {
-      ownership.cancel();
-    };
-  }, []);
-
-  useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 5000);
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const enterGraph = useCallback(() => {
-    requests.current.cancel();
-    setSelection({ ...EMPTY_SELECTION });
-    setInspectedEdge(null);
-    setExploration(null);
-    setBusy(false);
-    setFitRequest((value) => value + 1);
-    window.location.hash = "#/";
-  }, []);
+  const enterGraph = useGraphEntry(
+    requests,
+    setSelection,
+    setInspectedEdge,
+    setExploration,
+    setBusy,
+    setFitRequest,
+  );
   const { filters, setFilters, resetFilters, filterPresets, matchedIds, searchIds, searchScope } =
     useWorkbenchFilters(data, dataRef, enterGraph, loading, load, legacyGrouping);
   const graphTabState = useGraphTabState(
@@ -280,7 +299,7 @@ export function useWorkbenchState() {
   const backgroundIds = currentGraph?.eligibleIds ?? emptyIds;
 
   useEffect(() => {
-    const ownership = requests.current;
+    const ownership = requests;
     ownership.cancel();
     if (!loaded || !chosenIds.length) {
       // eslint-disable-next-line react/set-state-in-effect -- Cancel busy state belonging to an obsolete graph query.
@@ -331,7 +350,11 @@ export function useWorkbenchState() {
       active = false;
       ownership.cancel();
     };
-  }, [loaded, chosenIds, chosenKey, direction, depth]);
+  }, [loaded, chosenIds, chosenKey, direction, depth, requests]);
+
+  // These snapshots only have meaning for the exact revision that supplied their indices.
+  if (currentGraph && inspectedEdge && inspectedEdge.graph !== currentGraph) setInspectedEdge(null);
+  if (currentGraph && exploration && exploration.graph !== currentGraph) setExploration(null);
 
   const activeExploration =
     exploration?.graph === currentGraph &&
@@ -392,7 +415,7 @@ export function useWorkbenchState() {
     setSelection((previous) => selectNode(previous, id, event?.shiftKey));
   };
   const clearChosen = () => {
-    requests.current.cancel();
+    requests.cancel();
     setSelection({ ...EMPTY_SELECTION });
     setInspectedEdge(null);
     setExploration(null);
@@ -429,11 +452,11 @@ export function useWorkbenchState() {
       return;
     }
     setBusy(true);
-    const pendingPath = requests.current.path(loadedGraph.engine, from, to, direction);
-    const requestToken = requests.current.currentToken;
+    const pendingPath = requests.path(loadedGraph.engine, from, to, direction);
+    const requestToken = requests.currentToken;
     try {
       const path = await pendingPath;
-      if (!path || requests.current.currentToken !== requestToken) return;
+      if (!path || requests.currentToken !== requestToken) return;
       if (!path.length) {
         setToast(msg("text.noPathExistsUnderTheCurrentRelationshipSettings"));
         return;
@@ -448,9 +471,9 @@ export function useWorkbenchState() {
         steps: Math.max(0, path.length - 1),
       });
     } catch (failure) {
-      if (requests.current.currentToken === requestToken) setToast(failureOf(failure));
+      if (requests.currentToken === requestToken) setToast(failureOf(failure));
     } finally {
-      if (requests.current.currentToken === requestToken) setBusy(false);
+      if (requests.currentToken === requestToken) setBusy(false);
     }
   };
   const openNativeBlock = (nativeId: string | null) => {

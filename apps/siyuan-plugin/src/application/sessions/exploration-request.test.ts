@@ -33,6 +33,23 @@ function engineHarness() {
 }
 
 describe("exploration requests within one topology revision", () => {
+  it("drops queued paths on cancel and starts immediately on another graph", async () => {
+    const old = engineHarness(),
+      next = engineHarness();
+    const running = deferred<Uint32Array>();
+    old.paths.mockReturnValueOnce(running.promise);
+    next.paths.mockResolvedValueOnce(Uint32Array.of(3, 4));
+    const queries = new ExplorationRequest();
+    const first = queries.path(old.engine, 0, 1, "both");
+    const queued = queries.path(old.engine, 0, 2, "both");
+    queries.cancel();
+    await expect(queued).resolves.toBeNull();
+    await expect(queries.path(next.engine, 3, 4, "both")).resolves.toEqual(Uint32Array.of(3, 4));
+    running.resolve(Uint32Array.of(0, 1));
+    await expect(first).resolves.toBeNull();
+    expect(old.paths).toHaveBeenCalledOnce();
+  });
+
   it("replaces a capped 3-hop result with an uncapped 1-hop result without reloading", async () => {
     const { engine, neighbors } = engineHarness();
     const capped = { indices: Uint32Array.from({ length: 10_000 }, (_, i) => i), truncated: true };
@@ -46,19 +63,22 @@ describe("exploration requests within one topology revision", () => {
     });
     expect(engine.load).not.toHaveBeenCalled();
   });
-  it("discards an old depth response after the latest neighborhood has completed", async () => {
+  it("coalesces queued depth changes and dispatches only the newest after the first settles", async () => {
     const { engine, neighbors } = engineHarness();
     const old = deferred<Neighborhood>();
     const latest = deferred<Neighborhood>();
     neighbors.mockReturnValueOnce(old.promise).mockReturnValueOnce(latest.promise);
     const queries = new ExplorationRequest();
     const first = queries.neighborhood(engine, [2], "out", 1);
+    const skipped = queries.neighborhood(engine, [2], "out", 2);
     const second = queries.neighborhood(engine, [2], "out", 3);
     const expected = neighborhood(2, 3, 4, 5);
-    latest.resolve(expected);
-    await expect(second).resolves.toBe(expected);
+    await expect(skipped).resolves.toBeNull();
+    expect(neighbors).toHaveBeenCalledOnce();
     old.resolve(neighborhood(2, 3));
     await expect(first).resolves.toBeNull();
+    latest.resolve(expected);
+    await expect(second).resolves.toBe(expected);
     expect(neighbors.mock.calls).toEqual([
       [[2], "out", 1, 10_000],
       [[2], "out", 3, 10_000],
@@ -150,17 +170,18 @@ describe("exploration requests within one topology revision", () => {
     );
   });
 
-  it("suppresses an obsolete neighborhood rejection after a newer result is available", async () => {
+  it("runs the newest neighborhood even when the obsolete request rejects", async () => {
     const { engine, neighbors } = engineHarness();
     const old = deferred<Neighborhood>();
     const latest = neighborhood(8, 9);
     neighbors.mockReturnValueOnce(old.promise).mockResolvedValueOnce(latest);
     const queries = new ExplorationRequest();
     const first = queries.neighborhood(engine, [1], "out", 1);
-    await expect(queries.neighborhood(engine, [8], "in", 2)).resolves.toBe(latest);
+    const replacement = queries.neighborhood(engine, [8], "in", 2);
     const obsolete = expect(first).resolves.toBeNull();
     old.reject(new Error("The old graph snapshot was replaced"));
     await obsolete;
+    await expect(replacement).resolves.toBe(latest);
   });
 
   it("suppresses an obsolete path rejection instead of replacing a newer neighborhood with an error", async () => {

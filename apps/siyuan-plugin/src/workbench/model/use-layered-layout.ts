@@ -4,6 +4,7 @@ import type { CurrentGraph } from "../../core/scope/graph-model";
 import { failureOf, type Failure } from "../../core/diagnostics/message";
 import { graphLayers, type GraphLayers } from "../../modules/layout/layers";
 import type { LoadedGraphEngine } from "./use-graph-engine";
+import { LatestQuery } from "../../application/sessions/latest-query";
 
 /** Distance computation shares the revision-owned engine, never the truncated highlight result. */
 export function useLayeredLayout(
@@ -15,6 +16,7 @@ export function useLayeredLayout(
   waiting: boolean,
 ) {
   const chosenKey = JSON.stringify([...chosenIds].sort());
+  const [queries] = useState(() => new LatestQuery<Uint32Array>());
   const input = useMemo(
     () => ({ graph, loaded, enabled, chosenKey, direction, waiting }),
     [graph, loaded, enabled, chosenKey, direction, waiting],
@@ -36,24 +38,27 @@ export function useLayeredLayout(
       const dense = loaded.topology.idToDense.get(id);
       return dense === undefined ? [] : [dense];
     });
-    void loaded.engine.distances(seeds, direction).then(
-      (distances) => {
-        if (active) {
-          try {
-            setResult({ input, layers: graphLayers(graph, distances) });
-          } catch (error) {
-            setResult({ input, error: failureOf(error) });
+    void queries
+      .run(loaded.engine, () => loaded.engine.distances(seeds, direction))
+      .then(
+        (distances) => {
+          if (active && distances) {
+            try {
+              setResult({ input, layers: graphLayers(graph, distances) });
+            } catch (error) {
+              setResult({ input, error: failureOf(error) });
+            }
           }
-        }
-      },
-      (error: unknown) => {
-        if (active) setResult({ input, error: failureOf(error) });
-      },
-    );
+        },
+        (error: unknown) => {
+          if (active) setResult({ input, error: failureOf(error) });
+        },
+      );
     return () => {
       active = false;
+      queries.cancel();
     };
-  }, [input]);
+  }, [input, queries]);
   const current = result?.input === input ? result : null;
   return {
     layers: current?.layers,

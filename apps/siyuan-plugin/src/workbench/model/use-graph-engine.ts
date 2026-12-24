@@ -18,11 +18,13 @@ export function useGraphEngine(
 ) {
   useLocale();
   const { createEngine } = useWorkbenchServices();
-  const [loaded, setLoaded] = useState<LoadedGraphEngine | null>(null);
-  const [failure, setFailure] = useState<{
-    graph: CurrentGraph;
-    message: Failure;
-  } | null>(null);
+  const [state, setState] = useState<{
+    graph: CurrentGraph | null;
+    loaded?: LoadedGraphEngine;
+    failure?: Failure;
+  }>({ graph });
+  // A returning graph must load again even if the last attempt at this identity failed.
+  if (state.graph !== graph) setState({ graph });
   const current = useRef<LoadedGraphEngine | null>(null);
   useEffect(() => {
     if (!graph) return;
@@ -36,12 +38,12 @@ export function useGraphEngine(
         if (!active) return;
         const result = { graph, engine, topology };
         current.current = result;
-        setLoaded(result);
+        setState({ graph, loaded: result });
       })
       .catch((error: unknown) => {
         if (active) {
           const message = failureOf(error);
-          setFailure({ graph, message });
+          setState({ graph, failure: message });
           reportError(message);
         }
       });
@@ -52,9 +54,9 @@ export function useGraphEngine(
     };
   }, [graph, reportError, createEngine]);
   return {
-    loaded: loaded?.graph === graph ? loaded : null,
+    loaded: state.graph === graph ? (state.loaded ?? null) : null,
     current,
-    loading: graph !== null && loaded?.graph !== graph && failure?.graph !== graph,
-    error: failure?.graph === graph ? userMessage(failure.message) : "",
+    loading: graph !== null && !state.loaded && state.failure === undefined,
+    error: state.failure !== undefined ? userMessage(state.failure) : "",
   };
 }
