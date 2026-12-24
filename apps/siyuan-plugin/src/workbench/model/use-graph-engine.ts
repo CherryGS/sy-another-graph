@@ -1,14 +1,14 @@
 import { failureOf, type Failure } from "../../core/diagnostics/message";
 import { userMessage } from "../presentation/errors";
 import { useLocale } from "../../shared/i18n/react";
-import { useEffect, useRef, useState } from "react";
-import type { GraphEngine } from "../../application/sessions/graph-engine";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { engineSession, type GraphQueries } from "../../application/sessions/engine-session";
 import { useWorkbenchServices } from "./services";
 import { numericTopology, type CurrentGraph } from "../../core/scope/graph-model";
 
 export interface LoadedGraphEngine {
   graph: CurrentGraph;
-  engine: GraphEngine;
+  engine: GraphQueries;
   topology: ReturnType<typeof numericTopology>;
 }
 
@@ -18,45 +18,60 @@ export function useGraphEngine(
 ) {
   useLocale();
   const { createEngine } = useWorkbenchServices();
+  const [retry, setRetry] = useState(0);
+  const topology = useMemo(() => graph && numericTopology(graph), [graph]);
+  const input = useMemo(() => ({ topology, retry }), [topology, retry]);
   const [state, setState] = useState<{
-    graph: CurrentGraph | null;
-    loaded?: LoadedGraphEngine;
+    input: typeof input;
+    engine?: GraphQueries;
     failure?: Failure;
-  }>({ graph });
-  // A returning graph must load again even if the last attempt at this identity failed.
-  if (state.graph !== graph) setState({ graph });
+  }>({ input });
+  if (state.input !== input) setState({ input });
   const current = useRef<LoadedGraphEngine | null>(null);
+  const loaded = useMemo(() => {
+    if (!graph || !topology || state.input !== input || !state.engine) return null;
+    return { graph, topology, engine: state.engine };
+  }, [graph, topology, input, state]);
+  useLayoutEffect(() => {
+    current.current = loaded;
+    return () => {
+      current.current = null;
+    };
+  }, [loaded]);
   useEffect(() => {
-    if (!graph) return;
-    const engine = createEngine();
-    const topology = numericTopology(graph);
+    const { topology } = input;
+    if (!topology) return;
     let active = true;
-    current.current = null;
-    void engine
-      .load(graph.nodes.length, topology.endpoints)
-      .then(() => {
+    const session = engineSession(
+      createEngine,
+      topology.denseToSource.length,
+      topology.endpoints,
+      (error) => {
         if (!active) return;
-        const result = { graph, engine, topology };
-        current.current = result;
-        setState({ graph, loaded: result });
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          const message = failureOf(error);
-          setState({ graph, failure: message });
-          reportError(message);
-        }
-      });
+        const message = failureOf(error);
+        current.current = null;
+        setState({ input, failure: message });
+        reportError(message);
+      },
+    );
+    void session.initialize().then(
+      () => {
+        if (active) setState({ input, engine: session.queries });
+      },
+      () => {
+        // The session reports terminal failures through the same callback as queries.
+      },
+    );
     return () => {
       active = false;
-      current.current = null;
-      engine.dispose();
+      session.dispose();
     };
-  }, [graph, reportError, createEngine]);
+  }, [input, reportError, createEngine]);
   return {
-    loaded: state.graph === graph ? (state.loaded ?? null) : null,
+    loaded,
     current,
-    loading: graph !== null && !state.loaded && state.failure === undefined,
+    loading: graph !== null && !loaded && state.failure === undefined,
     error: state.failure !== undefined ? userMessage(state.failure) : "",
+    retry: () => setRetry((value) => value + 1),
   };
 }

@@ -39,7 +39,7 @@ export function useLayeredLayout(
       return dense === undefined ? [] : [dense];
     });
     void queries
-      .run(loaded.engine, () => loaded.engine.distances(seeds, direction))
+      .run(loaded.engine, (current) => loaded.engine.distances(seeds, direction, current))
       .then(
         (distances) => {
           if (active && distances) {

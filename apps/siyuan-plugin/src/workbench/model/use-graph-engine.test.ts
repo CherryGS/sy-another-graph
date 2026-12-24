@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CurrentGraph } from "../../core/scope/graph-model";
 import { numericTopology } from "../../core/scope/graph-model";
+import { EngineInterrupted } from "../../application/sessions/graph-engine";
 import { useGraphEngine } from "./use-graph-engine";
 import { useLayeredLayout } from "./use-layered-layout";
 
@@ -56,6 +57,35 @@ it("disposes replaced engines and forgets prior failures across removal and retr
   expect(report).toHaveBeenCalledOnce();
 });
 
+it("offers a manual retry with the same topology after a failed automatic replacement", async () => {
+  const g = graph();
+  const first = {
+    load: vi.fn().mockResolvedValue({}),
+    dispose: vi.fn(),
+    shortestPath: vi.fn().mockRejectedValue(new EngineInterrupted("crash")),
+  };
+  const second = {
+    load: vi.fn().mockRejectedValue(new EngineInterrupted("broken")),
+    dispose: vi.fn(),
+  };
+  const manual = { load: vi.fn().mockResolvedValue({}), dispose: vi.fn() };
+  createEngine.mockReturnValueOnce(first).mockReturnValueOnce(second).mockReturnValueOnce(manual);
+  const report = vi.fn();
+  const hook = renderHook(() => useGraphEngine(g, report));
+  await act(async () => {});
+  const original = hook.result.current.loaded!;
+  await act(async () => {
+    await expect(original.engine.shortestPath(0, 2, "both")).rejects.toThrow("broken");
+  });
+  expect(hook.result.current.error).toBe("broken");
+  expect(hook.result.current.current.current).toBeNull();
+  expect(report).toHaveBeenCalledOnce();
+  await act(async () => hook.result.current.retry());
+  expect(hook.result.current.loaded?.topology).toBe(original.topology);
+  expect(manual.load.mock.calls[0][1]).toBe(original.topology.endpoints);
+  expect(hook.result.current.error).toBe("");
+});
+
 it("runs the latest layer request only and drops queued work on disable", async () => {
   const g = graph();
   const finish: ((value: Uint32Array) => void)[] = [];
@@ -79,7 +109,7 @@ it("runs the latest layer request only and drops queued work on disable", async 
   hook.rerender("c");
   expect(distances).toHaveBeenCalledOnce();
   await act(async () => finish[0](Uint32Array.of(0, 1, 2)));
-  expect(distances).toHaveBeenLastCalledWith([2], "both");
+  expect(distances).toHaveBeenLastCalledWith([2], "both", expect.any(Function));
   expect(hook.result.current.layers).toBeUndefined();
   hook.rerender("a");
   hook.rerender("");

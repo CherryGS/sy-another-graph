@@ -1,4 +1,5 @@
 import GraphWorkerConstructor from "./engine.worker.ts?worker";
+import { EngineInterrupted } from "../../application/sessions/graph-engine";
 import {
   type EngineRequest,
   type EngineResponse,
@@ -37,8 +38,28 @@ export interface EngineWorker {
 
 interface PendingRequest {
   revision: number;
+  kind: EngineRequest["kind"];
+  cancelTimeout: () => void;
   resolve: (response: EngineResponse) => void;
   reject: (reason: Error) => void;
+}
+
+// A suspended tab may resume with both a delayed timer and a valid reply queued.
+// Give the Worker a fresh interval on return, including for large, queued jobs.
+const ENGINE_TIMEOUT_MS = 60_000;
+function watchRequest(expire: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const page = typeof document === "undefined" ? undefined : document;
+  const restart = () => {
+    clearTimeout(timer);
+    if (!page?.hidden) timer = setTimeout(expire, ENGINE_TIMEOUT_MS);
+  };
+  page?.addEventListener("visibilitychange", restart);
+  restart();
+  return () => {
+    clearTimeout(timer);
+    page?.removeEventListener("visibilitychange", restart);
+  };
 }
 
 type RequestBody = EngineRequest extends infer R
@@ -55,6 +76,7 @@ export class GraphEngineClient implements GraphEngine {
   private sequence = 0;
   private loaded = false;
   private disposed = false;
+  private interrupted?: EngineInterrupted;
   private pending = new Map<number, PendingRequest>();
 
   constructor(createWorker: () => EngineWorker) {
@@ -71,12 +93,25 @@ export class GraphEngineClient implements GraphEngine {
     this.revision += 1;
     const revision = this.revision;
     this.stopWorker(new Error("The graph snapshot was replaced"));
-    const worker = this.createWorker();
+    this.interrupted = undefined;
+    let worker: EngineWorker;
+    try {
+      worker = this.createWorker();
+    } catch (error) {
+      throw new EngineInterrupted(error instanceof Error ? error.message : String(error));
+    }
     this.worker = worker;
-    worker.onmessage = (event) => this.receive(event.data);
-    worker.onerror = (event) => this.stopWorker(new Error(event.message || "Graph worker failed"));
-    worker.onmessageerror = () =>
-      this.stopWorker(new Error("Graph worker returned an unreadable response"));
+    worker.onmessage = (event) => {
+      if (this.worker === worker) this.receive(event.data);
+    };
+    worker.onerror = (event) => {
+      if (this.worker === worker)
+        this.stopWorker(new EngineInterrupted(event.message || "Graph worker failed"));
+    };
+    worker.onmessageerror = () => {
+      if (this.worker === worker)
+        this.stopWorker(new EngineInterrupted("Graph worker returned an unreadable response"));
+    };
     const transport = supportsSharedTransport() ? "shared" : "transfer";
     // Do not detach the caller's renderer topology when sending to the Worker.
     const ownedEdges = copyForTransport(edges, transport);
@@ -84,7 +119,8 @@ export class GraphEngineClient implements GraphEngine {
       { kind: "load", nodes: nodeCount, edges: ownedEdges, transport },
       transferableBuffers(ownedEdges),
     );
-    if (response.kind !== "stats") throw new Error("Unexpected graph load response");
+    if (response.kind !== "stats") throw new EngineInterrupted("Unexpected graph load response");
+    if (this.interrupted) throw this.interrupted;
     if (revision !== this.revision) throw new Error("The graph snapshot was replaced");
     this.loaded = true;
     return response.value;
@@ -157,27 +193,47 @@ export class GraphEngineClient implements GraphEngine {
         reject(new Error("Graph worker is unavailable"));
         return;
       }
-      this.pending.set(id, { revision, resolve, reject });
+      const cancelTimeout = watchRequest(() => {
+        if (this.worker === worker && this.pending.has(id))
+          this.stopWorker(new EngineInterrupted("Graph worker timed out"));
+      });
+      this.pending.set(id, { revision, kind: body.kind, resolve, reject, cancelTimeout });
       try {
         worker.postMessage({ ...body, id, revision }, transfer);
       } catch (error) {
-        this.pending.delete(id);
-        reject(error instanceof Error ? error : new Error(String(error)));
+        this.stopWorker(
+          new EngineInterrupted(error instanceof Error ? error.message : String(error)),
+        );
       }
     });
   }
 
   private receive(response: EngineResponse): void {
+    if (!response || typeof response !== "object") {
+      this.stopWorker(new EngineInterrupted("Graph worker returned an unreadable response"));
+      return;
+    }
     const pending = this.pending.get(response.id);
     if (!pending) return;
     // A mismatched response must never resolve a request against a newer graph.
     if (response.revision !== pending.revision || response.revision !== this.revision) return;
+    const expected = pending.kind === "load" ? "stats" : pending.kind;
+    if (response.kind === "error" && pending.kind === "load") {
+      this.stopWorker(new EngineInterrupted(response.message));
+      return;
+    }
+    if (response.kind !== "error" && response.kind !== expected) {
+      this.stopWorker(new EngineInterrupted("Graph worker returned an unexpected response"));
+      return;
+    }
     this.pending.delete(response.id);
+    pending.cancelTimeout();
     if (response.kind === "error") pending.reject(new Error(response.message));
     else pending.resolve(response);
   }
 
   private stopWorker(reason: Error): void {
+    if (reason instanceof EngineInterrupted) this.interrupted = reason;
     if (this.worker) {
       this.worker.onmessage = null;
       this.worker.onerror = null;
@@ -186,7 +242,10 @@ export class GraphEngineClient implements GraphEngine {
       this.worker = undefined;
     }
     this.loaded = false;
-    for (const pending of this.pending.values()) pending.reject(reason);
+    for (const pending of this.pending.values()) {
+      pending.cancelTimeout();
+      pending.reject(reason);
+    }
     this.pending.clear();
   }
 
@@ -196,6 +255,7 @@ export class GraphEngineClient implements GraphEngine {
 
   private assertLoaded(): void {
     this.assertOpen();
+    if (this.interrupted) throw this.interrupted;
     if (!this.loaded) throw new Error("Load a graph before querying it");
   }
 }

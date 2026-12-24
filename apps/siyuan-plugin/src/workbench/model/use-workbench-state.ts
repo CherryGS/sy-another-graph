@@ -275,6 +275,7 @@ export function useWorkbenchState() {
     current: engine,
     loading: engineLoading,
     error: engineError,
+    retry: retryEngine,
   } = useGraphEngine(currentGraph, setToast);
   const layeredLayout = useLayeredLayout(
     currentGraph,
@@ -532,6 +533,7 @@ export function useWorkbenchState() {
     loading:
       loading || (contentExclusions.pending ? userMessage(msg("contentExclusions.pending")) : ""),
     error: error || contentExclusions.error || engineError,
+    retryEngine: !error && !contentExclusions.error && engineError ? retryEngine : undefined,
     toast: toast ? userMessage(toast) : "",
     setToast,
     load,

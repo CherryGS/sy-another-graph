@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraphEngineClient, type EngineWorker } from "./client";
+import { engineSession } from "../../application/sessions/engine-session";
+import { ExplorationRequest } from "../../application/sessions/exploration-request";
 
 import {
   type EngineRequest,
@@ -193,9 +195,128 @@ describe("GraphEngineClient ownership and lifecycle", () => {
     const rejected = expect(path).rejects.toThrow("WASM failure");
     worker.onerror?.({ message: "WASM failure" } as ErrorEvent);
     await rejected;
-    await expect(engine.shortestPath(0, 2, "both")).rejects.toThrow("Load a graph");
+    await expect(engine.shortestPath(0, 2, "both")).rejects.toThrow("WASM failure");
     await load(engine, workers);
     engine.dispose();
+  });
+});
+
+describe("graph engine recovery", () => {
+  function harness() {
+    vi.useFakeTimers();
+    const workers: FakeWorker[] = [];
+    const failed = vi.fn();
+    const endpoints = Uint32Array.of(0, 1, 1, 2);
+    const session = engineSession(
+      () =>
+        new GraphEngineClient(() => {
+          const worker = new FakeWorker();
+          workers.push(worker);
+          return worker;
+        }),
+      3,
+      endpoints,
+      failed,
+    );
+    const ready = (worker: FakeWorker) =>
+      worker.reply({ ...worker.messages[0], kind: "stats", value: stats });
+    return { workers, failed, endpoints, session, ready };
+  }
+
+  it("times out a silent load only in the foreground, rebuilds once and ignores stale errors", async () => {
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal("document", page);
+    const { workers, session, ready, endpoints, failed } = harness();
+    const loading = session.initialize();
+    const stale = workers[0].onerror!;
+    page.hidden = true;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(workers).toHaveLength(1);
+    page.hidden = false;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(workers[0].stopped).toBe(true);
+    expect(workers[1].messages[0]).toMatchObject({ kind: "load", edges: endpoints });
+    stale({ message: "obsolete" } as ErrorEvent);
+    ready(workers[1]);
+    await loading;
+    expect(workers[1].stopped).toBe(false);
+    expect(failed).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    session.dispose();
+  });
+
+  it("shares a rebuild across queries and replays only the current inputs", async () => {
+    const { workers, session, ready, failed } = harness();
+    const init = session.initialize();
+    ready(workers[0]);
+    await init;
+    const requests = new ExplorationRequest();
+    const old = requests.neighborhood(session.queries, [0], "out", 1);
+    const distances = session.queries.distances([0], "out");
+    await vi.advanceTimersByTimeAsync(60_000);
+    const current = requests.neighborhood(session.queries, [1], "out", 2);
+    expect(workers).toHaveLength(2);
+    ready(workers[1]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(workers[1].messages).toHaveLength(3);
+    for (const request of workers[1].messages.slice(1)) {
+      if (request.kind === "neighborhood") {
+        expect(request.seeds).toEqual(Uint32Array.of(1));
+        workers[1].reply({
+          ...request,
+          kind: "neighborhood",
+          value: { indices: Uint32Array.of(1, 2), truncated: false },
+        });
+      } else {
+        expect(request.kind).toBe("distances");
+        workers[1].reply({ ...request, kind: "distances", value: Uint32Array.of(0, 1, 2) });
+      }
+    }
+    await expect(old).resolves.toBeNull();
+    await expect(current).resolves.toMatchObject({ indices: Uint32Array.of(1, 2) });
+    await expect(distances).resolves.toEqual(Uint32Array.of(0, 1, 2));
+    expect(failed).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    session.dispose();
+  });
+
+  it("distinguishes ordinary errors from empty paths and stops after a repeated crash", async () => {
+    const { workers, session, ready, failed } = harness();
+    const init = session.initialize();
+    ready(workers[0]);
+    await init;
+    const path = () => session.queries.shortestPath(0, 2, "out");
+    const invalid = path();
+    workers[0].reply({ ...workers[0].messages[1], kind: "error", message: "invalid node" });
+    await expect(invalid).rejects.toThrow("invalid node");
+    const empty = path();
+    workers[0].reply({ ...workers[0].messages[2], kind: "path", value: new Uint32Array() });
+    await expect(empty).resolves.toHaveLength(0);
+    const pending = path();
+    workers[0].onerror!({ message: "lost" } as ErrorEvent);
+    await vi.advanceTimersByTimeAsync(0);
+    ready(workers[1]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(workers[1].messages[1]).toMatchObject({ kind: "path", source: 0, target: 2 });
+    workers[1].onerror!({ message: "again" } as ErrorEvent);
+    await expect(pending).rejects.toThrow("again");
+    expect(failed).toHaveBeenCalledOnce();
+    expect(workers).toHaveLength(2);
+    expect(workers.every((w) => w.stopped)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels recovery on disposal even if the replacement never replies", async () => {
+    const { workers, session, failed } = harness();
+    const init = session.initialize();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(workers).toHaveLength(2);
+    session.dispose();
+    await expect(init).rejects.toThrow("disposed");
+    expect(failed).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

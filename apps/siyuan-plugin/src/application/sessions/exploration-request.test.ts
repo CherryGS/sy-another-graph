@@ -80,8 +80,8 @@ describe("exploration requests within one topology revision", () => {
     latest.resolve(expected);
     await expect(second).resolves.toBe(expected);
     expect(neighbors.mock.calls).toEqual([
-      [[2], "out", 1, 10_000],
-      [[2], "out", 3, 10_000],
+      [[2], "out", 1, 10_000, expect.any(Function)],
+      [[2], "out", 3, 10_000, expect.any(Function)],
     ]);
     expect(engine.load).not.toHaveBeenCalled();
   });
@@ -99,7 +99,7 @@ describe("exploration requests within one topology revision", () => {
     const expected = neighborhood(4, 5, 6);
     latest.resolve(expected);
     await expect(second).resolves.toBe(expected);
-    expect(neighbors).toHaveBeenLastCalledWith([4, 5], "in", 2, 10_000);
+    expect(neighbors).toHaveBeenLastCalledWith([4, 5], "in", 2, 10_000, expect.any(Function));
   });
 
   it("prevents an obsolete path from overwriting a newer neighborhood", async () => {
@@ -132,7 +132,7 @@ describe("exploration requests within one topology revision", () => {
     await expect(second).resolves.toBe(expected);
     old.resolve(neighborhood(1, 2, 3, 4, 5));
     await expect(first).resolves.toBeNull();
-    expect(paths).toHaveBeenCalledWith(7, 9, "in");
+    expect(paths).toHaveBeenCalledWith(7, 9, "in", expect.any(Function));
   });
 
   it("invalidates pending work when choices are cleared without starting another query", async () => {
@@ -159,7 +159,7 @@ describe("exploration requests within one topology revision", () => {
     neighbors.mockResolvedValueOnce(expected);
     const queries = new ExplorationRequest();
     await expect(queries.neighborhood(engine, seeds, "both", 0)).resolves.toBe(expected);
-    expect(neighbors).toHaveBeenCalledWith(seeds, "both", 0, 10_001);
+    expect(neighbors).toHaveBeenCalledWith(seeds, "both", 0, 10_001, expect.any(Function));
   });
 
   it("propagates failure of the currently owned request", async () => {

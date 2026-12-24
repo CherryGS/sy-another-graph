@@ -280,6 +280,7 @@
   "text.preparingCommunities": "Preparing communities…",
   "text.theGraphCannotBeDisplayed": "The graph cannot be displayed",
   "text.retryGraph": "Retry graph",
+  "graph.engineTimeout": "Graph computation timed out. Retry the graph to restart the local engine.",
   "text.startingTheGraphEngine": "Starting the graph engine",
   "text.preparingGraphData": "Preparing graph data",
   "text.drawingKnowledgeConnections": "Drawing knowledge connections",

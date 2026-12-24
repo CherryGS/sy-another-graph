@@ -259,8 +259,12 @@ export function ExplorePage({ active }: { active: boolean }) {
             >
               <AlertDescription>
                 <p>{state.error}</p>
-                <Button variant="outline" size="sm" onClick={() => void state.load()}>
-                  {t("text.refreshData")}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={state.retryEngine ?? (() => void state.load())}
+                >
+                  {state.retryEngine ? t("text.retryGraph") : t("text.refreshData")}
                 </Button>
               </AlertDescription>
             </Alert>

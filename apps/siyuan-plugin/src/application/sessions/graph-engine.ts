@@ -1,6 +1,9 @@
 export type GraphDirection = "both" | "in" | "out";
 export type GraphTransport = "shared" | "transfer";
 
+/** Only transport loss or a stalled engine warrants rebuilding the graph. */
+export class EngineInterrupted extends Error {}
+
 export interface EngineStats {
   nodes: number;
   edges: number;
@@ -24,9 +27,19 @@ export interface GraphEngine {
     direction: GraphDirection,
     depth: number,
     limit: number,
+    current?: () => boolean,
   ): Promise<Neighborhood>;
-  shortestPath(source: number, target: number, direction: GraphDirection): Promise<Uint32Array>;
+  shortestPath(
+    source: number,
+    target: number,
+    direction: GraphDirection,
+    current?: () => boolean,
+  ): Promise<Uint32Array>;
   /** Complete dense-indexed hop distances; 0xffffffff means unreachable. */
-  distances(seeds: number[], direction: GraphDirection): Promise<Uint32Array>;
+  distances(
+    seeds: number[],
+    direction: GraphDirection,
+    current?: () => boolean,
+  ): Promise<Uint32Array>;
   dispose(): void;
 }

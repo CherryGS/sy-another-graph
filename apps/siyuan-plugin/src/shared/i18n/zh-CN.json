@@ -280,6 +280,7 @@
   "text.preparingCommunities": "准备社区…",
   "text.theGraphCannotBeDisplayed": "图谱暂时无法显示",
   "text.retryGraph": "重试图谱",
+  "graph.engineTimeout": "图谱计算超时，请重试图谱以重新启动本地引擎。",
   "text.startingTheGraphEngine": "正在启动图谱引擎",
   "text.preparingGraphData": "正在准备图谱数据",
   "text.drawingKnowledgeConnections": "正在绘制知识连接",

@@ -1,4 +1,5 @@
-import type { GraphDirection, GraphEngine, Neighborhood } from "./graph-engine";
+import type { GraphDirection, Neighborhood } from "./graph-engine";
+import type { GraphQueries } from "./engine-session";
 import { LatestQuery } from "./latest-query";
 
 /** Request ownership also changes inside one topology revision. */
@@ -18,7 +19,7 @@ export class ExplorationRequest {
   }
 
   async neighborhood(
-    engine: GraphEngine,
+    engine: GraphQueries,
     seeds: number[],
     direction: GraphDirection,
     depth: number,
@@ -26,8 +27,8 @@ export class ExplorationRequest {
     const request = ++this.sequence;
     try {
       this.paths.cancel();
-      const result = await this.neighbors.run(engine, () =>
-        engine.neighborhood(seeds, direction, depth, Math.max(10_000, seeds.length)),
+      const result = await this.neighbors.run(engine, (current) =>
+        engine.neighborhood(seeds, direction, depth, Math.max(10_000, seeds.length), current),
       );
       return request === this.sequence ? result : null;
     } catch (failure) {
@@ -36,12 +37,12 @@ export class ExplorationRequest {
     }
   }
 
-  async path(engine: GraphEngine, source: number, target: number, direction: GraphDirection) {
+  async path(engine: GraphQueries, source: number, target: number, direction: GraphDirection) {
     const request = ++this.sequence;
     try {
       this.neighbors.cancel();
-      const result = await this.paths.run(engine, () =>
-        engine.shortestPath(source, target, direction),
+      const result = await this.paths.run(engine, (current) =>
+        engine.shortestPath(source, target, direction, current),
       );
       return request === this.sequence ? result : null;
     } catch (failure) {

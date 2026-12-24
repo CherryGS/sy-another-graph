@@ -1,27 +1,31 @@
-import type { GraphEngine } from "./graph-engine";
+import type { GraphQueries } from "./engine-session";
 
 /** A running WASM call cannot be interrupted. Keep only the newest waiting call per consumer. */
 export class LatestQuery<T> {
-  private running: GraphEngine | null = null;
+  private running: GraphQueries | null = null;
+  private revision = 0;
   private waiting: { start: () => void; cancel: () => void } | null = null;
 
   cancel() {
+    this.revision++;
     this.waiting?.cancel();
     this.waiting = null;
   }
 
-  run(engine: GraphEngine, query: () => Promise<T>): Promise<T | null> {
+  run(engine: GraphQueries, query: (current: () => boolean) => Promise<T>): Promise<T | null> {
     this.cancel();
-    if (this.running !== engine) return this.execute(engine, query);
+    const revision = this.revision;
+    const start = () => this.execute(engine, () => query(() => this.revision === revision));
+    if (this.running !== engine) return start();
     return new Promise((resolve) => {
       this.waiting = {
-        start: () => resolve(this.execute(engine, query)),
+        start: () => resolve(start()),
         cancel: () => resolve(null),
       };
     });
   }
 
-  private async execute(engine: GraphEngine, query: () => Promise<T>) {
+  private async execute(engine: GraphQueries, query: () => Promise<T>) {
     this.running = engine;
     try {
       return await query();
