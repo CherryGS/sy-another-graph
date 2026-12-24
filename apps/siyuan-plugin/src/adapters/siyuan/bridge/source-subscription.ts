@@ -26,6 +26,10 @@ export function subscribeSourceRefresh(target: Window, refresh: SourceUpdateTarg
   target.addEventListener("message", message);
   target.document.addEventListener("visibilitychange", visibility);
   visibility();
+  // Subscribe before sampling. The first full read covers this version, while
+  // a newer notification during the read still schedules a follow-up.
+  const version = Number(target.frameElement?.getAttribute("data-atlas-source-version"));
+  if (Number.isSafeInteger(version) && version > 0) refresh.sourceChanged(version);
   return () => {
     target.removeEventListener("message", message);
     target.document.removeEventListener("visibilitychange", visibility);

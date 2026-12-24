@@ -288,6 +288,7 @@ describe("plugin-lifetime workbench browsing context", () => {
     host.attach(host.placeholder());
     const frame = host.iframe();
     frame.dispatchEvent(new Event("load"));
+    expect(frame.dataset.atlasSourceVersion).toBe("2");
     const latest = {
       channel: WORKBENCH_CHANNEL,
       type: "source-changed",
@@ -304,6 +305,7 @@ describe("plugin-lifetime workbench browsing context", () => {
       host.window.location.origin,
     );
     host.session.markSourceChanged();
+    expect(frame.dataset.atlasSourceVersion).toBe("3");
     expect(frame.contentWindow.postMessage).toHaveBeenLastCalledWith(
       { ...latest, version: 3 },
       host.window.location.origin,

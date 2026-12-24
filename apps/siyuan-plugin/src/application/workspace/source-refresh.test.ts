@@ -35,7 +35,7 @@ class Clock implements RefreshScheduler {
   }
 }
 
-function host(initialVisibility = "visible") {
+function host(initialVisibility = "visible", initialVersion?: string) {
   const clock = new Clock();
   const document = Object.assign(new EventTarget(), {
     visibilityState: initialVisibility,
@@ -45,6 +45,13 @@ function host(initialVisibility = "visible") {
     document,
     parent,
     location: { origin: "http://localhost:6806" },
+    frameElement:
+      initialVersion === undefined
+        ? null
+        : {
+            getAttribute: (name: string) =>
+              name === "data-atlas-source-version" ? initialVersion : null,
+          },
   });
   const versions: number[] = [];
   let refresh: SourceRefresh;
@@ -97,6 +104,31 @@ function host(initialVisibility = "visible") {
 }
 
 describe("source revision refresh", () => {
+  it.each([false, true])(
+    "covers pre-open changes once and preserves a newer edit during startup (%s)",
+    (edited) => {
+      const h = host("visible", "5");
+      const start = h.refresh.beginLoad();
+      expect(start).toBe(5);
+      h.change(5);
+      if (edited) h.change(6);
+      h.refresh.completeLoad(start, true);
+      h.change(5);
+      h.clock.advance(350);
+      expect(h.versions).toEqual(edited ? [6] : []);
+      h.close();
+    },
+  );
+  it("keeps the first live event when the initial revision is missing or malformed", () => {
+    const h = host("visible", "not-a-version");
+    const start = h.refresh.beginLoad();
+    expect(start).toBe(0);
+    h.change(1);
+    h.refresh.completeLoad(start, true);
+    h.clock.advance(350);
+    expect(h.versions).toEqual([1]);
+    h.close();
+  });
   it("does not reload for unchanged host or browser visibility", () => {
     const h = host();
     h.visible(false);

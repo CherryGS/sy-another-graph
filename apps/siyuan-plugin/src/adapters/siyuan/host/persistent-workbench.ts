@@ -166,6 +166,7 @@ export class PersistentWorkbench {
     frame.src = `/plugins/${encodeURIComponent(this.pluginName)}/ui/index.html?session=${this.sessionId}&lang=${locale()}#/`;
     frame.title = t("app.name");
     frame.dataset.atlasSession = this.sessionId;
+    frame.dataset.atlasSourceVersion = String(this.sourceVersion);
     frame.dataset.atlasActive = "false";
     frame.dataset.atlasLoadCount = "0";
     frame.tabIndex = -1;
@@ -294,6 +295,7 @@ export class PersistentWorkbench {
 
   private postSourceVersion(): void {
     if (this.sourceVersion === 0) return;
+    if (this.frame) this.frame.dataset.atlasSourceVersion = String(this.sourceVersion);
     this.frame?.contentWindow?.postMessage(
       {
         channel: WORKBENCH_CHANNEL,
