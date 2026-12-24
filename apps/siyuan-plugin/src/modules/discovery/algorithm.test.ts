@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discover } from "./algorithm";
+import { discover, prepareDiscovery } from "./algorithm";
 import { DISCOVERY_LIMITS, type DiscoveryRequest } from "./types";
 
 const request = (
@@ -15,6 +15,18 @@ function ranked(input: DiscoveryRequest) {
 }
 
 describe("reference relationship discovery", () => {
+  it("reuses adjacency while changing seeds, rules and detail requests", () => {
+    const input = request([0, 3, 0, 4, 1, 3, 1, 4, 2, 3, 5, 0, 5, 6]);
+    const query = prepareDiscovery(input.nodes, input.endpoints.slice());
+    for (const rule of ["shared-targets", "shared-sources", "shared-targets"] as const) {
+      for (const seeds of [[0], [1, 2]]) {
+        for (const candidate of [undefined, 1, 6]) {
+          const next = { ...input, rule, seeds, candidate };
+          expect(query(next)).toEqual(discover(next));
+        }
+      }
+    }
+  });
   it("distinguishes shared targets from shared sources and excludes the chosen documents", () => {
     const pairs = [0, 3, 0, 4, 1, 3, 1, 4, 2, 3, 5, 0, 5, 6];
     const result = ranked(request(pairs));

@@ -15,6 +15,10 @@ export interface DiscoveryRequest {
   /** Omit for ranking; supply to inspect one candidate's supporting documents. */
   candidate?: number;
 }
+export type DiscoveryCommand = Omit<DiscoveryRequest, "endpoints"> & {
+  requestId: number;
+  endpoints?: Uint32Array;
+};
 export interface DiscoveryCandidate {
   node: number;
   score: number;

@@ -1,11 +1,15 @@
-import { discover } from "./algorithm";
+import { prepareDiscovery } from "./algorithm";
 import { failureOf } from "../../core/diagnostics/message";
-import type { DiscoveryRequest } from "./types";
+import type { DiscoveryCommand } from "./types";
 
-self.onmessage = (event: MessageEvent<DiscoveryRequest>) => {
+let query: ReturnType<typeof prepareDiscovery> | undefined;
+self.onmessage = ({ data }: MessageEvent<DiscoveryCommand>) => {
+  const { requestId, nodes, endpoints } = data;
   try {
-    self.postMessage({ result: discover(event.data) });
+    if (endpoints) query = prepareDiscovery(nodes, endpoints);
+    if (!query) throw new Error("Missing discovery topology");
+    self.postMessage({ requestId, result: query(data) });
   } catch (error) {
-    self.postMessage({ error: failureOf(error) });
+    self.postMessage({ requestId, error: failureOf(error) });
   }
 };

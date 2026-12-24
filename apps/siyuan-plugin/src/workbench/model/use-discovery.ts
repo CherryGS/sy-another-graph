@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { failureOf, message, type Failure } from "../../core/diagnostics/message";
 import type { CurrentGraph } from "../../core/scope/graph-model";
-import { calculateDiscovery } from "../../modules/discovery/client";
+import { DiscoveryClient } from "../../modules/discovery/client";
 import {
   prepareReferences,
   discoverySeeds,
@@ -15,7 +15,7 @@ import {
   type DiscoveryRule,
 } from "../../modules/discovery/types";
 
-function useDiscoveryQuery(request: DiscoveryRequest | null) {
+function useDiscoveryQuery(client: DiscoveryClient, request: DiscoveryRequest | null) {
   const [state, setState] = useState<{
     request: DiscoveryRequest;
     result?: DiscoveryResult;
@@ -28,7 +28,8 @@ function useDiscoveryQuery(request: DiscoveryRequest | null) {
       return;
     }
     const controller = new AbortController();
-    void calculateDiscovery(request, controller.signal)
+    void client
+      .query(request, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setState({ request, result });
       })
@@ -36,7 +37,7 @@ function useDiscoveryQuery(request: DiscoveryRequest | null) {
         if (!controller.signal.aborted) setState({ request, error: failureOf(error) });
       });
     return () => controller.abort();
-  }, [request]);
+  }, [request, client]);
   const current = state?.request === request ? state : null;
   return { result: current?.result, error: current?.error, pending: !!request && !current };
 }
@@ -91,7 +92,9 @@ export function useDiscovery(
         : null,
     [index, origins.seeds, tooMany, rule],
   );
-  const ranking = useDiscoveryQuery(query);
+  const client = useMemo(() => new DiscoveryClient(), []);
+  useEffect(() => () => client.dispose(), [client, index]);
+  const ranking = useDiscoveryQuery(client, query);
   const candidates = ranking.result?.kind === "candidates" ? ranking.result : undefined;
   const [choice, setChoice] = useState<{ query: DiscoveryRequest; node: number } | null>(null);
   useEffect(() => {
@@ -106,7 +109,7 @@ export function useDiscovery(
     () => (query && candidate !== undefined ? { ...query, candidate } : null),
     [query, candidate],
   );
-  const details = useDiscoveryQuery(detailRequest);
+  const details = useDiscoveryQuery(client, detailRequest);
   const evidence = details.result?.kind === "evidence" ? details.result : undefined;
   const spotlight = useMemo(
     () =>
