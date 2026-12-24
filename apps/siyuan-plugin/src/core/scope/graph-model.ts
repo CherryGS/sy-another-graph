@@ -528,7 +528,14 @@ export function createViewProjector(graph: CurrentGraph): GraphViewProjector {
 
 /** Engine indices describe this projection only, independent of source indices. */
 export function numericTopology(graph: GraphView) {
-  const sourceToDense = new Map(graph.nodes.map((node, dense) => [node.index, dense]));
+  const sourceToDense = new Map<number, number>();
+  const idToDense = new Map<string, number>();
+  const denseToSource = new Array<number>(graph.nodes.length);
+  graph.nodes.forEach((node, dense) => {
+    sourceToDense.set(node.index, dense);
+    idToDense.set(node.id, dense);
+    denseToSource[dense] = node.index;
+  });
   const endpoints = new Uint32Array(graph.edges.length * 2);
   graph.edges.forEach((edge, index) => {
     const source = sourceToDense.get(edge.source);
@@ -538,9 +545,5 @@ export function numericTopology(graph: GraphView) {
     endpoints[index * 2] = source;
     endpoints[index * 2 + 1] = target;
   });
-  return {
-    endpoints,
-    denseToSource: graph.nodes.map((node) => node.index),
-    idToDense: new Map(graph.nodes.map((node, index) => [node.id, index])),
-  };
+  return { endpoints, denseToSource, idToDense };
 }

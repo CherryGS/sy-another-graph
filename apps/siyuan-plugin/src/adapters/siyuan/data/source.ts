@@ -169,7 +169,8 @@ export function normalizeGraph(
       content: block.content,
       openBlockId: block.id,
     }));
-  const byId = new Map(nodes.map((node) => [node.id, node.index]));
+  const byId = new Map<string, number>();
+  for (const node of nodes) byId.set(node.id, node.index);
   // Documents have their own root ID. Their parent document belongs to the
   // file tree, whereas non-document parent IDs come from SiYuan's block index.
   for (const node of nodes) {
@@ -360,6 +361,7 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
   const pageSize = 1000;
   let cursor = "";
   let blockRows = 0;
+  let hasDatabaseBlocks = false;
   while (initialBlocks.last !== null && cursor < initialBlocks.last) {
     const page = await sql<IndexedBlockRow>(
       blockPageSql(cursor, initialBlocks.last, pageSize),
@@ -390,6 +392,7 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
           copies - 1,
         );
       cursor = row.id;
+      if (row.type === "av") hasDatabaseBlocks = true;
       // Only native names and aliases are consumed from block attributes.
       if (row.ial && !/(?:^|\s)(?:name|alias)="/.test(row.ial)) row.ial = "";
       if (row.markdown === row.content) row.markdown = row.content;
@@ -469,7 +472,9 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
       },
     });
   const graph = normalizeGraph(blocks, [...referencePairs.values()]);
-  const databaseGraph = await addDatabaseGraph(graph, blocks, signal, progress);
+  const databaseGraph = hasDatabaseBlocks
+    ? await addDatabaseGraph(graph, blocks, signal, progress)
+    : { nodes: graph.nodes, edges: graph.edges, warnings: [] };
   signal.throwIfAborted();
   return {
     ...graph,

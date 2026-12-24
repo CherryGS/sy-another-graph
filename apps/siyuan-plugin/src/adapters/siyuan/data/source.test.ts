@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, loadSiYuanGraph, normalizeGraph, type BlockRow } from "./source";
+import * as databasesSource from "./database-source";
 
 const databases: DatabaseSync[] = [];
 const documentId = (index: number) => `doc-${String(index).padStart(6, "0")}`;
@@ -86,6 +87,24 @@ function stalledFetch(_path: unknown, request: RequestInit): Promise<Response> {
 }
 
 describe("SiYuan source block graph", () => {
+  it("bypasses database graph copying only when every page lacks AV blocks", async () => {
+    const enrich = vi.spyOn(databasesSource, "addDatabaseGraph");
+    const database = databaseFixture(3);
+    mockSiYuan(database, { pageSize: 1 });
+    const load = () => loadSiYuanGraph(new AbortController().signal, () => {});
+    try {
+      const plain = await load();
+      expect(plain.nodes).toHaveLength(3);
+      expect(plain.referenceCount).toBe(9);
+      expect(enrich).not.toHaveBeenCalled();
+      database.exec("UPDATE blocks SET type = 'av' WHERE id = 'doc-000001'");
+      const withCarrier = await load();
+      expect(enrich).toHaveBeenCalledOnce();
+      expect(withCarrier.warnings).toHaveLength(1);
+    } finally {
+      enrich.mockRestore();
+    }
+  });
   it("acquires native prose and name metadata for the separate mention index without exporting raw Markdown on nodes", async () => {
     const database = databaseFixture(2, false);
     const insert = database.prepare(
