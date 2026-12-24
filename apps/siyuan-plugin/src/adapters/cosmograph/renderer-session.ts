@@ -548,6 +548,15 @@ export class RendererSession {
     this.visibilityRevision++;
     this.cancelFit();
     this.cancelRefresh();
+    // During preparation, runControl skips unready data but the old simulation can still run.
+    if (!active && !this.ready && this.currentData?.pointsCount) {
+      try {
+        this.graph.pause();
+      } catch (error) {
+        this.reportError(error);
+      }
+      return;
+    }
     this.runControl(() => this.applyControls());
     if (active && this.hasData) {
       const revision = this.revision;

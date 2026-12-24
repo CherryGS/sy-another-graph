@@ -1057,9 +1057,31 @@ describe("renderer lifetime", () => {
     await h.session.dispose();
   });
 
+  it.each([2, 3] as const)(
+    "pauses the old %iD simulation when hidden during replacement preparation",
+    async (spaceDimensions) => {
+      const h = harness();
+      await h.session.update(data(), { spaceDimensions });
+      expect(h.graph.isSimulationRunning).toBe(true);
+
+      h.session.suspend();
+      h.session.setActive(false);
+      expect(h.graph.isSimulationRunning).toBe(false);
+      h.session.setActive(true);
+      expect(h.graph.isSimulationRunning).toBe(false);
+      expect(h.session.isInteractive).toBe(false);
+      expect(h.tables.stage).toHaveBeenCalledTimes(1);
+
+      await h.session.update(data("new"), { spaceDimensions });
+      expect(h.graph.isSimulationRunning).toBe(true);
+      await h.session.dispose();
+    },
+  );
+
   it("defers hidden controls and initial fitting, then discards stale visibility frames", async () => {
     const h = harness();
     h.session.setActive(false);
+    expect(h.graph.pause).not.toHaveBeenCalled();
     await h.session.update(data(), {});
     h.session.controls("b", false, ["a", "b"]);
     expect(h.graph.pause).toHaveBeenCalled();
