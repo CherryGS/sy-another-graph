@@ -8,7 +8,7 @@ import { text, t } from "../../shared/i18n/runtime";
 
 import { useLocale } from "../../shared/i18n/react";
 
-import { Cosmograph, type CosmographConfig } from "@cosmograph/cosmograph";
+import type { CosmographConfig } from "@cosmograph/cosmograph";
 
 import { useVisibleTask } from "./use-visible-task";
 import {
@@ -170,20 +170,17 @@ export function CosmographCanvas(props: GraphCanvasProps) {
   );
   const [ready, setReady] = useState<{ input: typeof input; graph: PreparedGraph } | null>(null);
   const prepared = ready?.input === input ? ready.graph : null;
-  const layered = useMemo(
+  const coordinates = useMemo(
     () =>
       settings.layoutMode === "layered" && props.layers?.graph === props.analysisGraph
         ? layerCoordinates(nodes, props.layers, settings.dimensions)
         : undefined,
-    // An explicit rearrange restores deterministic rows after manual point dragging.
-    [
-      nodes,
-      props.layers,
-      props.analysisGraph,
-      settings.layoutMode,
-      settings.dimensions,
-      props.relayoutRequest,
-    ],
+    [nodes, props.layers, props.analysisGraph, settings.layoutMode, settings.dimensions],
+  );
+  // A fresh layout identity reapplies the cached coordinates after a manual drag.
+  const layered = useMemo(
+    () => coordinates && { ...coordinates, request: props.relayoutRequest },
+    [coordinates, props.relayoutRequest],
   );
   const grouping = props.grouping;
   const groupingEnabled = !!grouping && grouping.mode !== "off";
@@ -278,6 +275,8 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     const initialize = async () => {
       try {
         await priorCleanup;
+        if (!active) return;
+        const { Cosmograph } = await import("@cosmograph/cosmograph");
         if (!active) return;
         database = await createLocalDuckDB(controller.signal);
         if (!active || !element) {
