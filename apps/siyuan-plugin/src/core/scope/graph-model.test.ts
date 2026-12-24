@@ -73,6 +73,30 @@ const filters = (overrides: Partial<GraphFilters> = {}): GraphFilters => ({
   ...overrides,
 });
 
+it("opens native blocks without scanning relations and reuses logical targets across metadata changes", () => {
+  const data = dataset(
+    [
+      node("carrier", 0, { blockType: "av" }),
+      node("db", 1, { entity: "database", databaseId: "db" }),
+    ],
+    [["carrier", "db", "database-embedding"]],
+  );
+  const graph = projectGraph(data, filters());
+  let scans = 0;
+  const edges = new Proxy(data.edges, {
+    get(target, key, receiver) {
+      if (key === Symbol.iterator) scans++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  expect(resolveOpenBlock("carrier", { ...data, edges }, graph)).toBe("carrier");
+  expect(scans).toBe(0);
+  expect(resolveOpenBlock("db", { ...data, edges }, graph)).toBe("carrier");
+  expect(resolveOpenBlock("db", { ...data, edges, loadMs: 42 }, graph)).toBe("carrier");
+  expect(scans).toBe(1);
+  expect(resolveOpenBlock("db", { ...data, edges: [] }, graph)).toBeNull();
+});
+
 describe("temporary search result boundaries", () => {
   const data = dataset(
     [node("A", 0), node("B", 1), block("hit", 2, "p", "A"), block("outside", 3, "p", "A")],

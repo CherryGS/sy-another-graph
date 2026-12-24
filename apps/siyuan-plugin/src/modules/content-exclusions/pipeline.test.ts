@@ -52,6 +52,33 @@ const diamond = graph(
   ],
 );
 describe("empty-document minimum spanning forest", () => {
+  it.each(["disabled", "unprotected", "references off"])(
+    "omits unused references when %s without changing stage counts",
+    async (mode) => {
+      const settings = context();
+      settings.pipeline.order = ["document", "empty", "subtree"];
+      settings.pipeline.enabled.empty = mode !== "disabled";
+      settings.pipeline.preserveConnections = mode !== "unprotected";
+      settings.projection.references = mode !== "references off";
+      settings.projection.notebook = "book";
+      settings.searchIds = ["a", "b", "x", "y", "db"];
+      const data = graph([
+        ...diamond.nodes,
+        doc("db", 4, false, { entity: "database", databaseId: "db" }),
+      ]);
+      data.edges = [
+        ...diamond.edges,
+        { source: 0, target: 1, kind: "hierarchy", weight: 1 },
+        { source: 0, target: 4, kind: "database-embedding", weight: 1 },
+      ];
+      const rules = [{ kind: "id", value: "a", scope: "document" }] as const;
+      const compact = await compactExclusionSource(data, new AbortController().signal, settings);
+      expect(compact.edges.map((edge) => edge.kind)).toEqual(["hierarchy", "database-embedding"]);
+      expect(runExclusionPipeline(compact, rules, settings)).toEqual(
+        runExclusionPipeline(data, rules, settings),
+      );
+    },
+  );
   it("keeps one of two alternative empty routes and retains all surviving original edges", () => {
     const result = runExclusionPipeline(diamond, [], context());
     expect(result.ids).toEqual(["y"]);
@@ -175,7 +202,7 @@ describe("ordered exclusion impact", () => {
     expect(runExclusionPipeline(data, [], settings).ids).toEqual([]);
   });
   it("compact Worker inputs preserve scope, emptiness and enabled graph relationships without bodies", async () => {
-    const compact = await compactExclusionSource(diamond, new AbortController().signal, true);
+    const compact = await compactExclusionSource(diamond, new AbortController().signal, context());
     expect(compact.nodes.every((node) => !node.content)).toBe(true);
     expect(runExclusionPipeline(compact, [], context())).toEqual(
       runExclusionPipeline(diamond, [], context()),

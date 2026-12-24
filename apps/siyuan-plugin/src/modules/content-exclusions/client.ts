@@ -16,12 +16,17 @@ export interface ContentExclusionWorker {
   terminate(): void;
 }
 
-/** Retain native containment and full document titles, omit bodies and references. */
+/** Keep containment and database admission independent of reference connectivity. */
 export async function compactExclusionSource(
   data: GraphLike,
   signal: AbortSignal,
-  topology = false,
+  context?: ExclusionContext,
 ): Promise<GraphLike> {
+  const topology = !!context;
+  const needsReferences =
+    context?.pipeline.enabled.empty &&
+    context.pipeline.preserveConnections &&
+    context.projection.references;
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
   const visit = workSlices(signal);
@@ -44,7 +49,7 @@ export async function compactExclusionSource(
   });
   await visit(data.edges.length, (i) => {
     const edge = data.edges[i];
-
+    if (edge.kind === "reference" && !needsReferences) return;
     if (topology || edge.kind === "hierarchy")
       edges.push({
         source: edge.source,
@@ -65,7 +70,7 @@ export async function resolveContentExclusions(
   create: () => ContentExclusionWorker,
   context?: ExclusionContext,
 ): Promise<ContentExclusionResult> {
-  const compact = await compactExclusionSource(source, signal, !!context);
+  const compact = await compactExclusionSource(source, signal, context);
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = create();

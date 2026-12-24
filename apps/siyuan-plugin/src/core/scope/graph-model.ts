@@ -213,13 +213,16 @@ export function projectGraph<Rules extends GraphProjectionRules>(
     notebook: filters.notebook,
     databases: filters.databases,
   };
+  let hasMediators = false;
   for (const node of data.nodes) {
-    if (!sourceRejection(node, boundary, byId)) candidates.add(node.id);
+    if (sourceRejection(node, boundary, byId)) continue;
+    candidates.add(node.id);
+    if (!isBlock(node)) hasMediators = true;
   }
 
   // Non-block mediators enter a notebook/content-filtered graph through actual
   // database connections, never through a fabricated owning document.
-  if (filters.notebook || excludedIds.size) {
+  if (hasMediators && (filters.notebook || excludedIds.size)) {
     const links = new Map<string, string[]>();
     for (const edge of data.edges) {
       if (!edge.kind.startsWith("database-")) continue;
@@ -380,14 +383,15 @@ export function projectGraph<Rules extends GraphProjectionRules>(
 const openTargetCache = new WeakMap<
   CurrentGraph,
   {
-    data: GraphDataset;
+    nodes: GraphDataset["nodes"];
+    edges: GraphDataset["edges"];
     targets: Map<string, string>;
   }
 >();
 
 function currentOpenTargets(data: GraphDataset, graph: CurrentGraph): Map<string, string> {
   const cached = openTargetCache.get(graph);
-  if (cached?.data === data) return cached.targets;
+  if (cached?.nodes === data.nodes && cached.edges === data.edges) return cached.targets;
   const targets = new Map<string, string>();
   const nativeSources = new Set<string>();
   const { byIndex } = getGraphLookups(data);
@@ -426,7 +430,7 @@ function currentOpenTargets(data: GraphDataset, graph: CurrentGraph): Map<string
   }
   // Source datasets and their projections are immutable after publication.
   // Inspector cards reuse this index; obsolete graph revisions are collectible.
-  openTargetCache.set(graph, { data, targets });
+  openTargetCache.set(graph, { nodes: data.nodes, edges: data.edges, targets });
   return targets;
 }
 
@@ -436,7 +440,10 @@ export function resolveOpenBlock(
   data: GraphDataset,
   currentGraph: CurrentGraph,
 ): string | null {
-  return currentOpenTargets(data, currentGraph).get(id) ?? null;
+  const node = getGraphLookups(data).byId.get(id);
+  if (!node || !currentGraph.representatives.has(id) || currentGraph.excludedIds.has(id))
+    return null;
+  return isBlock(node) ? id : (currentOpenTargets(data, currentGraph).get(id) ?? null);
 }
 
 export function scopeBackground(
