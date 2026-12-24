@@ -22,7 +22,13 @@ const HTML_ENTITIES: Record<string, string> = {
 /** Worker-only CPU work. Cancellation terminates the worker instead of queuing behind encoding. */
 export function encodeGraph(columns: GraphColumns): GraphIPC {
   const started = performance.now();
-  const { points: input, links: edges } = columns;
+  const points = columns.only === "links" ? new Uint8Array() : encodePoints(columns.points);
+  const links =
+    columns.only === "points" ? new Uint8Array() : encodeLinks(columns.points.id, columns.links);
+  return { points, links, encodingMs: performance.now() - started };
+}
+
+function encodePoints(input: GraphColumns["points"]) {
   const index = Uint32Array.from({ length: input.id.length }, (_, position) => position);
   const labelWeight = input.degree.slice();
   let maximumDegree = 0;
@@ -43,7 +49,11 @@ export function encodeGraph(columns: GraphColumns): GraphIPC {
     degree: input.degree,
     labelWeight,
   });
-  const { source, target, color } = linkStrings(input.id, edges);
+  return tableToIPC(points, "stream");
+}
+
+function encodeLinks(ids: string[], edges: GraphColumns["links"]) {
+  const { source, target, color } = linkStrings(ids, edges);
   const links = new Table({
     source,
     target,
@@ -54,11 +64,7 @@ export function encodeGraph(columns: GraphColumns): GraphIPC {
     width: vectorFromArray(edges.width),
     style: vectorFromArray(edges.style),
   });
-  return {
-    points: tableToIPC(points, "stream"),
-    links: tableToIPC(links, "stream"),
-    encodingMs: performance.now() - started,
-  };
+  return tableToIPC(links, "stream");
 }
 
 function linkStrings(ids: string[], edges: GraphColumns["links"]) {

@@ -50,6 +50,8 @@ function prepared(
     color: "#000000",
   }));
   return {
+    pointKey: Symbol(),
+    linkKey: Symbol(),
     config: {},
     ipc: { points: new Uint8Array(), links: new Uint8Array(), encodingMs: 0 },
     indexToNode,

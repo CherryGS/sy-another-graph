@@ -16,6 +16,8 @@ function deferred() {
 
 function data(id = "a", linksCount = 1): PreparedGraph {
   return {
+    pointKey: Symbol(),
+    linkKey: Symbol(),
     config: {},
     ipc: { points: new Uint8Array(), links: new Uint8Array(), encodingMs: 0 },
     indexToId: [id, "b"],
@@ -849,6 +851,8 @@ describe("renderer lifetime", () => {
   it("keeps initial fitting pending through an empty view without fitting later empty-to-populated changes", async () => {
     const h = harness();
     const empty: PreparedGraph = {
+      pointKey: Symbol(),
+      linkKey: Symbol(),
       ipc: { points: new Uint8Array(), links: new Uint8Array(), encodingMs: 0 },
       config: {},
       indexToId: [],
@@ -1417,6 +1421,51 @@ describe("renderer lifetime", () => {
     ]);
     await h.session.update(reordered, {});
     expect(h.graph.setPinnedPoints).toHaveBeenLastCalledWith([0]);
+    await h.session.dispose();
+  });
+
+  it("rebinds callbacks and evidence without touching unchanged GPU data", async () => {
+    const h = harness();
+    const original = data();
+    const click = vi.fn((index: number) => h.session.displayed?.indexToEdge[index]);
+    const options: CosmographConfig = { onLinkClick: click, pointSizeRange: [1, 3] };
+    await h.session.update(original, options);
+    const config = h.configurations[0];
+    const edge = {
+      ...original.indexToEdge[0],
+      provenance: [{ sourceId: "new", targetId: "b", kind: "reference" as const, weight: 1 }],
+    };
+    const fresh = { ...original, indexToEdge: [edge] };
+    h.session.suspend();
+    config.onLinkClick?.(0, {} as MouseEvent);
+    expect(click).not.toHaveBeenCalled();
+    h.session.controls(null, false, [], [], [], [edge]);
+    await h.session.update(fresh, { ...options, pointSizeRange: [1, 3] });
+    expect(h.tables.stage).toHaveBeenCalledOnce();
+    expect(h.tables.active?.prepared).toBe(fresh);
+    expect(h.graph.setConfig).toHaveBeenCalledOnce();
+    expect(h.graph.selectLinks).toHaveBeenLastCalledWith([0], false, false);
+    expect(h.session.getDiagnostics().dataRevisions).toBe(1);
+    config.onLinkClick?.(0, {} as MouseEvent);
+    expect(click.mock.results[0].value).toBe(edge);
+    await h.session.update({ ...fresh }, { ...options, pointSizeRange: [2, 3] });
+    expect(h.graph.setConfig).toHaveBeenCalledTimes(2);
+    config.onLinkClick?.(0, {} as MouseEvent);
+    expect(click).toHaveBeenCalledOnce();
+    await h.session.dispose();
+  });
+
+  it("reconfigures matching rows after a failed config or mismatched renderer counts", async () => {
+    const h = harness();
+    const original = data();
+    await h.session.update(original, {});
+    h.graph.setConfig.mockRejectedValueOnce(new Error("failed"));
+    await expect(h.session.update(original, { showLabels: true })).rejects.toThrow("failed");
+    await h.session.update({ ...original }, {});
+    expect(h.graph.setConfig).toHaveBeenCalledTimes(3);
+    h.graph.stats.linksCount = 0;
+    await h.session.update({ ...original }, {});
+    expect(h.graph.setConfig).toHaveBeenCalledTimes(4);
     await h.session.dispose();
   });
 

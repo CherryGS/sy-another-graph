@@ -514,6 +514,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
       controller.signal,
       preparation.current!.encode,
       input.searchOrigins,
+      owner.current?.displayed,
     )
       .then((result) => {
         if (!controller.signal.aborted) {

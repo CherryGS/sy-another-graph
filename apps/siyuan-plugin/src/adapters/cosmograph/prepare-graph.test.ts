@@ -36,6 +36,94 @@ function node(id: string, index: number): CanvasNode {
 }
 
 describe("prepareGraph", () => {
+  it("reuses dense rows after source renumbering while replacing all UI evidence", async () => {
+    const signal = new AbortController().signal;
+    const edge = { source: 4, target: 9, kind: "reference" as const, weight: 2 };
+    const previous = await prepareGraph([node("a", 4), node("b", 9)], [edge], signal);
+    const nodes = [node("a", 9), node("b", 12)];
+    const edges = [
+      {
+        ...edge,
+        source: 9,
+        target: 12,
+        provenance: [{ sourceId: "changed", targetId: "b", kind: edge.kind, weight: 2 }],
+      },
+    ];
+    const fail = async () => {
+      throw new Error("unexpected encode");
+    };
+    const current = await prepareWithEncoder(nodes, edges, signal, fail, undefined, previous);
+    expect(current.ipc).toBeNull();
+    expect(current.indexToNode).toBe(nodes);
+    expect(current.indexToEdge).toBe(edges);
+    expect(current.pointKey).toBe(previous.pointKey);
+    expect(current.linkKey).toBe(previous.linkKey);
+    await expect(
+      prepareWithEncoder([nodes[0], node("b", 9)], edges, signal, fail, undefined, current),
+    ).rejects.toThrow(/duplicate/i);
+    const reversed = await prepareWithEncoder(
+      nodes,
+      [{ ...edge, source: 12, target: 9 }],
+      signal,
+      async (columns) => encodeGraph(columns),
+      undefined,
+      current,
+    );
+    expect(reversed.pointKey).toBe(previous.pointKey);
+    expect(tableFromIPC(reversed.ipc!.links).getChild("source")!.get(0)).toBe("b");
+  });
+
+  it("invalidates exactly the affected streams for changed visual inputs", async () => {
+    const signal = new AbortController().signal;
+    const nodes = [node("a", 4), node("b", 9)];
+    const edges: CanvasEdge[] = [
+      { source: 4, target: 9, kind: "reference", weight: 2 },
+      { source: 9, target: 9, kind: "hierarchy", weight: 1 },
+    ];
+    const previous = await prepareGraph(nodes, edges, signal);
+    const update = async (points: CanvasNode[], links: CanvasEdge[], origins?: SearchOrigins) => {
+      const next = await prepareWithEncoder(
+        points,
+        links,
+        signal,
+        async (columns) => encodeGraph(columns),
+        origins,
+        previous,
+      );
+      const full = await prepareGraph(points, links, signal, origins);
+      for (const key of ["points", "links"] as const) {
+        const bytes = next.ipc?.[key].length ? next.ipc[key] : previous.ipc[key];
+        const rows = (ipc: Uint8Array) =>
+          tableFromIPC(ipc)
+            .toArray()
+            .map((row) => row.toJSON());
+        expect(rows(bytes)).toEqual(rows(full.ipc[key]));
+      }
+      return [next.pointKey !== previous.pointKey, next.linkKey !== previous.linkKey];
+    };
+    for (const change of [
+      { label: "renamed" },
+      { degree: 3 },
+      { color: "#123456" },
+      { blockType: "p" },
+      { path: "/new.sy" },
+      { notebook: "other" },
+    ])
+      expect(await update([{ ...nodes[0], ...change }, nodes[1]], edges)).toEqual([true, false]);
+    expect(await update(nodes, edges, { matches: new Set(["b"]), projected: new Map() })).toEqual([
+      true,
+      false,
+    ]);
+    expect(await update(nodes, [...edges].reverse())).toEqual([false, true]);
+    expect(await update(nodes, [edges[0], { ...edges[1], kind: "text-mention" }])).toEqual([
+      false,
+      true,
+    ]);
+    expect(await update(nodes, [edges[0], { ...edges[1], source: 99 }])).toEqual([false, true]);
+    expect(await update(nodes, [])).toEqual([false, true]);
+    expect(await update([...nodes].reverse(), edges)).toEqual([true, true]);
+    expect(await update([node("c", 4), nodes[1]], edges)).toEqual([true, true]);
+  });
   it("preserves the immutable input identity used to accept current community results", async () => {
     const nodes = Object.freeze([node("a", 7), node("b", 12)]);
     const prepared = await prepareGraph(nodes, [], new AbortController().signal);

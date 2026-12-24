@@ -22,6 +22,8 @@ export const EDGE_COLORS = [
 
 /** Only render columns cross this boundary; source facts and lookup identities stay in the UI. */
 export interface GraphColumns {
+  /** Link-only encoding still needs the ordered point IDs for its dictionary. */
+  only?: "points" | "links";
   points: {
     id: string[];
     label: string[];
@@ -44,6 +46,7 @@ export interface GraphColumns {
 }
 
 export interface GraphIPC {
+  /** An intentionally omitted stream has zero bytes. Even an empty table has a schema. */
   points: Uint8Array;
   links: Uint8Array;
   encodingMs: number;

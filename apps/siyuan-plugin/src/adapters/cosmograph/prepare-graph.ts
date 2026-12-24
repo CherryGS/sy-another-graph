@@ -1,4 +1,5 @@
 import { workSlices } from "../../shared/lib/work-slices";
+import { nodeType } from "../../core/scope/filter-types";
 import { message as msg, MessageError } from "../../core/diagnostics/message";
 import type { CosmographConfig } from "@cosmograph/cosmograph";
 import type { CanvasEdge, CanvasNode } from "../../workbench/presentation/types";
@@ -8,6 +9,9 @@ import { searchNodeOrigin, type SearchOrigins } from "../../modules/search/origi
 import { EDGE_KINDS, type GraphEncoder, type GraphIPC } from "./preparation-protocol";
 
 export interface PreparedGraph {
+  /** Equal keys certify identical ordered table inputs, independent of UI evidence. */
+  readonly pointKey: symbol;
+  readonly linkKey: symbol;
   config: CosmographConfig;
   /** Retry bytes, retained only until the renderer validates the new tables. */
   ipc: GraphIPC | null;
@@ -22,6 +26,83 @@ export interface PreparedGraph {
   searchOrigins?: SearchOrigins;
 }
 
+function accented(id: string, origins?: SearchOrigins) {
+  const origin = searchNodeOrigin(id, origins);
+  return origin === "match" || origin === "projected-match";
+}
+
+/** Compare pre-encoding inputs, never IPC bytes (dictionary IDs vary by encode).
+ * A source index can change while its dense row and persistent ID stay fixed. */
+async function reusableInputs(
+  previous: PreparedGraph,
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  signal: AbortSignal,
+  origins?: SearchOrigins,
+) {
+  if (nodes.length !== previous.pointsCount) return;
+  const visit = workSlices(signal);
+  let ids = true,
+    points = true,
+    renumbered = false;
+  await visit(nodes.length, (i) => {
+    if (!ids) return;
+    const a = previous.indexToNode[i],
+      b = nodes[i];
+    if (a.id !== b.id) {
+      ids = false;
+      return;
+    }
+    renumbered ||= a.index !== b.index;
+    if (
+      points &&
+      (a.label !== b.label ||
+        a.notebook !== b.notebook ||
+        a.path !== b.path ||
+        a.color !== b.color ||
+        a.degree !== b.degree ||
+        nodeType(a) !== nodeType(b) ||
+        accented(a.id, previous.searchOrigins) !== accented(b.id, origins))
+    )
+      points = false;
+  });
+  if (!ids) return;
+  let links = edges.length === previous.linksCount;
+  let remap: Map<number, number> | undefined;
+  if (renumbered) {
+    const indices = new Set<number>();
+    const mapping = new Map<number, number>();
+    await visit(nodes.length, (i) => {
+      const index = nodes[i].index;
+      if (!Number.isSafeInteger(index) || index < 0 || indices.has(index)) {
+        throw new MessageError(
+          msg(
+            indices.has(index)
+              ? "text.theGraphContainsEmptyOrDuplicateNodeIds"
+              : "text.theGraphContainsInvalidNodeIndices",
+          ),
+        );
+      }
+      indices.add(index);
+      mapping.set(previous.indexToNode[i].index, index);
+    });
+    remap = mapping;
+  }
+  if (links)
+    await visit(edges.length, (i) => {
+      if (!links) return;
+      const a = previous.indexToEdge[i],
+        b = edges[i];
+      links =
+        (remap ? remap.get(a.source) : a.source) === b.source &&
+        (remap ? remap.get(a.target) : a.target) === b.target &&
+        a.kind === b.kind &&
+        a.weight === b.weight;
+    });
+  signal.throwIfAborted();
+  return { points, links };
+}
+
 /** Keep the source graph's stable indices at the boundary, then densely index the visible graph. */
 async function encodeInputs(
   nodes: readonly CanvasNode[],
@@ -29,16 +110,18 @@ async function encodeInputs(
   signal: AbortSignal,
   encode: GraphEncoder,
   searchOrigins?: SearchOrigins,
+  only?: "points" | "links",
 ) {
   const visit = workSlices(signal);
+  const size = only === "links" ? 0 : nodes.length;
   const id = new Array<string>(nodes.length);
-  const indexToLabel = new Array<string>(nodes.length);
-  const notebook = new Array<string>(nodes.length);
-  const color = new Array<string>(nodes.length);
-  const branchColor = new Array<string>(nodes.length);
-  const degreeColor = new Array<string>(nodes.length);
-  const typeColor = new Array<string>(nodes.length);
-  const degree = new Float32Array(nodes.length);
+  const indexToLabel = new Array<string>(size);
+  const notebook = new Array<string>(size);
+  const color = new Array<string>(size);
+  const branchColor = new Array<string>(size);
+  const degreeColor = new Array<string>(size);
+  const typeColor = new Array<string>(size);
+  const degree = new Float32Array(size);
   const accentedPointIndices: number[] = [];
   const originalToDense = new Map<number, number>();
   const idToIndex = new Map<string, number>();
@@ -52,17 +135,17 @@ async function encodeInputs(
       throw new MessageError(msg("text.theGraphContainsInvalidNodeIndices"));
     }
     id[position] = node.id;
+    originalToDense.set(node.index, position);
+    idToIndex.set(node.id, position);
+    if (only === "links") return;
     indexToLabel[position] = node.label || node.id;
-    const origin = searchNodeOrigin(node.id, searchOrigins);
-    if (origin === "match" || origin === "projected-match") accentedPointIndices.push(position);
+    if (accented(node.id, searchOrigins)) accentedPointIndices.push(position);
     notebook[position] = node.notebook;
     color[position] = nodeColor(node, "notebook");
     branchColor[position] = nodeColor(node, "branch");
     degreeColor[position] = nodeColor(node, "degree");
     typeColor[position] = nodeColor(node, "type");
     degree[position] = Number.isFinite(node.degree) ? Math.max(0, node.degree) : 0;
-    originalToDense.set(node.index, position);
-    idToIndex.set(node.id, position);
   });
 
   const sourceIndex = new Uint32Array(edges.length);
@@ -96,6 +179,7 @@ async function encodeInputs(
   signal.throwIfAborted();
   const ipc = await encode(
     {
+      only,
       points: {
         id,
         label: indexToLabel,
@@ -146,13 +230,31 @@ export async function prepareGraph(
   signal: AbortSignal,
   encode: GraphEncoder,
   searchOrigins?: SearchOrigins,
+  previous?: PreparedGraph | null,
 ): Promise<PreparedGraph> {
   const started = performance.now();
+  const reuse = previous && (await reusableInputs(previous, nodes, edges, signal, searchOrigins));
+  signal.throwIfAborted();
+  if (previous && reuse?.points && reuse.links) {
+    return {
+      ...previous,
+      ipc: null,
+      indexToNode: nodes,
+      indexToEdge: edges,
+      searchOrigins,
+      preparationMs: performance.now() - started,
+    };
+  }
+  const only = reuse?.points ? "links" : reuse?.links ? "points" : undefined;
   const { ipc, id, indexToLabel, accentedPointIndices, indexToEdge, idToIndex } =
-    await encodeInputs(nodes, edges, signal, encode, searchOrigins);
+    await encodeInputs(nodes, only === "points" ? [] : edges, signal, encode, searchOrigins, only);
+  const pointSource = previous && reuse?.points ? previous : null;
+  const renderedEdges = only === "points" ? edges : indexToEdge;
   return {
+    pointKey: pointSource?.pointKey ?? Symbol(),
+    linkKey: previous && reuse?.links ? previous.linkKey : Symbol(),
     ipc,
-    config: {
+    config: pointSource?.config ?? {
       pointIdBy: "id",
       pointIndexBy: "index",
       pointLabelBy: "label",
@@ -177,14 +279,14 @@ export async function prepareGraph(
       linkStyleBy: "style",
     },
     indexToId: id,
-    indexToLabel,
+    indexToLabel: pointSource?.indexToLabel ?? indexToLabel,
     // Render inputs are immutable. Keep their identity so consumers can reject
     // a prepared result that belongs to an earlier graph, without comparing IDs.
     indexToNode: nodes,
-    indexToEdge,
+    indexToEdge: renderedEdges,
     idToIndex,
     pointsCount: nodes.length,
-    linksCount: indexToEdge.length,
+    linksCount: renderedEdges.length,
     preparationMs: performance.now() - started,
     searchOrigins,
   };

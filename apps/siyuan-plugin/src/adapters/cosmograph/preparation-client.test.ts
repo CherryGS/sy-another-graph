@@ -66,6 +66,17 @@ afterEach(() => {
 });
 
 describe("renderer preparation worker ownership", () => {
+  it.each(["links", "points"] as const)(
+    "accepts an omitted stream only for a requested %s update",
+    async (only) => {
+      const h = harness();
+      const result = h.client.encode({ ...columns(), only }, new AbortController().signal);
+      h.workers[0].complete();
+      const ipc = await result;
+      expect(tableFromIPC(ipc[only]).numRows).toBe(1);
+      expect(ipc[only === "links" ? "points" : "links"].byteLength).toBe(0);
+    },
+  );
   it("starts lazily, transfers owned buffers and reuses an encoder after success", async () => {
     const h = harness(),
       input = columns();

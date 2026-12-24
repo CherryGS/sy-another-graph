@@ -12,8 +12,9 @@ export async function verifyPreparationWorker() {
   const worker = new Worker(new URL("./mentions-worker-bootstrap.mjs", import.meta.url), {
     workerData: new URL(bundles[0], assets).href,
   });
-  const send = (request, withEdges) => {
+  const send = (request, withEdges, only) => {
     const columns = {
+      only,
       points: {
         id: ["alpha", "beta"],
         label: ['<img src="https://invalid.example/pixel"> & Alpha', "Beta"],
@@ -57,6 +58,18 @@ export async function verifyPreparationWorker() {
           }
           assert.equal(message.kind, "prepared", JSON.stringify(message));
           assert.equal(message.pointsCount, 2);
+          if (message.request === 3) {
+            assert.equal(message.ipc.links.byteLength, 0);
+            assert.equal(tableFromIPC(message.ipc.points).numRows, 2);
+            send(4, true, "links");
+            return;
+          }
+          if (message.request === 4) {
+            assert.equal(message.ipc.points.byteLength, 0);
+            assert.equal(tableFromIPC(message.ipc.links).numRows, 3);
+            resolve();
+            return;
+          }
           const points = tableFromIPC(message.ipc.points),
             links = tableFromIPC(message.ipc.links);
           assert.equal(
@@ -79,7 +92,7 @@ export async function verifyPreparationWorker() {
             assert.equal(message.request, 2);
             assert.equal(message.linksCount, 0);
             assert.equal(links.numRows, 0);
-            resolve();
+            send(3, false, "points");
           }
         } catch (error) {
           reject(error);

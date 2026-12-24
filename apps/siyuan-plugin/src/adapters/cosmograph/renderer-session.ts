@@ -85,6 +85,27 @@ function sameIds(left: readonly string[], right: readonly string[]) {
   return members.size === new Set(right).size && right.every((id) => members.has(id));
 }
 
+// Display options include freshly allocated numeric ranges. Functions and
+// non-array objects must keep their identity to reuse an installed configuration.
+function sameConfig(a: CosmographConfig, b: CosmographConfig) {
+  const keys = Object.keys(a) as (keyof CosmographConfig)[];
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => {
+      if (!Object.hasOwn(b, key)) return false;
+      const left = a[key],
+        right = b[key];
+      return (
+        left === right ||
+        (Array.isArray(left) &&
+          Array.isArray(right) &&
+          left.length === right.length &&
+          left.every((v, i) => v === right[i]))
+      );
+    })
+  );
+}
+
 /** One queue owns source tables, GPU rebuilds, interactions, and final destruction. */
 export class RendererSession {
   private readonly graph: Renderer;
@@ -101,6 +122,8 @@ export class RendererSession {
   private staging: AbortController | undefined;
   private currentData: PreparedGraph | null = null;
   private currentConfig: CosmographConfig | null = null;
+  // Only a verified configuration can be reactivated after suspension.
+  private installed: { revision: number; options: CosmographConfig } | undefined;
   private currentLayout: LayerCoordinates | undefined;
   private desiredOutlines: readonly number[] = [];
   private outlineRevision = 0;
@@ -230,7 +253,9 @@ export class RendererSession {
     return this.enqueue(async () => {
       if (!this.isCurrent(revision)) return null;
       const started = performance.now();
-      const dataChanged = this.currentData !== data;
+      const dataChanged =
+        this.currentData?.pointKey !== data.pointKey || this.currentData.linkKey !== data.linkKey;
+      const callbacks = { revision, options: config };
       let uploaded: UploadedGraph | undefined;
       let configurationStarted = false;
       let appliedConfig: CosmographConfig | null = null;
@@ -244,9 +269,45 @@ export class RendererSession {
         if (!this.isCurrent(revision)) return null;
         // The active tables identify the actual GPU topology, including a completed
         // configuration that was superseded before it could be published to React.
-        const previousData = this.tables.active?.prepared;
-        const replacesPoints = previousData !== data;
-        if (replacesPoints && previousData && previousData.pointsCount > 0) {
+        const activeTables = this.tables.active;
+        const previousData = activeTables?.prepared;
+        const replacesTables =
+          previousData?.pointKey !== data.pointKey || previousData.linkKey !== data.linkKey;
+        if (
+          !dataChanged &&
+          activeTables &&
+          previousData === this.currentData &&
+          previousData !== data &&
+          this.installed &&
+          sameConfig(this.installed.options, config) &&
+          layout === this.currentLayout &&
+          this.graph.stats.pointsCount === data.pointsCount &&
+          this.graph.stats.linksCount === data.linksCount
+        ) {
+          // The GPU rows and callbacks still match. Replace all UI lookups at
+          // once, including the edge objects used by the evidence mask.
+          activeTables.prepared = data;
+          this.currentData = data;
+          this.edgeIndices = undefined;
+          this.installed.revision = revision;
+          this.ready = true;
+          // Suspension can cancel an outline update after controls have run.
+          this.selectionDirty ||=
+            !!this.evidenceEdges?.length ||
+            this.desiredOutlines !== this.currentConfig?.outlinedPointIndices;
+          this.desiredOutlines = this.currentConfig?.outlinedPointIndices ?? [];
+          this.applyControls();
+          this.scheduleFit(0);
+          data.ipc = null;
+          return {
+            pointsCount: data.pointsCount,
+            linksCount: data.linksCount,
+            preparationMs: data.preparationMs,
+            renderingMs: performance.now() - started,
+          };
+        }
+        this.installed = undefined;
+        if (replacesTables && previousData && previousData.pointsCount > 0) {
           this.graph.pause();
           positionsBefore = captureNodePositions(
             this.graph,
@@ -256,7 +317,7 @@ export class RendererSession {
           viewportBefore = captureViewport(this.graph);
           if (viewportBefore) this.lastViewport = viewportBefore;
         }
-        const viewportToRestore = replacesPoints ? this.lastViewport : null;
+        const viewportToRestore = replacesTables ? this.lastViewport : null;
         if (data.pointsCount === 0) {
           await this.graph.reset(false);
           await this.drain();
@@ -298,48 +359,57 @@ export class RendererSession {
               rebuildError = error;
             },
             onClick: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive) config.onClick?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onClick?.(...args);
             },
             onLabelClick: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive) config.onLabelClick?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onLabelClick?.(...args);
             },
             onLinkClick: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive) config.onLinkClick?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onLinkClick?.(...args);
             },
             onLinkMouseOver: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive) config.onLinkMouseOver?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onLinkMouseOver?.(...args);
             },
             onLinkMouseOut: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive) config.onLinkMouseOut?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onLinkMouseOut?.(...args);
             },
             onPointMouseOver: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive)
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
                 config.onPointMouseOver?.(...args);
             },
             onPointMouseOut: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive) config.onPointMouseOut?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onPointMouseOut?.(...args);
             },
             onSimulationTick: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive)
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
                 config.onSimulationTick?.(...args);
             },
             onZoom: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive) config.onZoom?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onZoom?.(...args);
             },
             onResize: (...args) => {
-              if (this.isCurrent(revision) && this.isInteractive) config.onResize?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onResize?.(...args);
             },
             onDragStart: (...args) => {
               dragMoved = false;
-              if (this.isCurrent(revision) && this.isInteractive) config.onDragStart?.(...args);
+              if (this.isCurrent(callbacks.revision) && this.isInteractive)
+                config.onDragStart?.(...args);
             },
             onDrag: (...args) => {
-              if (!this.isCurrent(revision) || !this.isInteractive) return;
+              if (!this.isCurrent(callbacks.revision) || !this.isInteractive) return;
               dragMoved ||= Math.abs(args[0].dx) + Math.abs(args[0].dy) > 0;
               config.onDrag?.(...args);
             },
             onDragEnd: (...args) => {
-              if (!this.isCurrent(revision)) return;
+              if (!this.isCurrent(callbacks.revision)) return;
               try {
                 if (this.isInteractive) {
                   if (dragMoved)
@@ -356,7 +426,7 @@ export class RendererSession {
               }
             },
             onPointsFiltered: (...args) => {
-              if (!this.isCurrent(revision) || !this.hasData) return;
+              if (!this.isCurrent(callbacks.revision) || !this.hasData) return;
               this.publishDiagnostics({
                 highlightedCount: args[1]?.length ?? 0,
               });
@@ -371,7 +441,7 @@ export class RendererSession {
           // The completed config references these tables, even when superseded meanwhile.
           await this.tables.commit(uploaded);
           if (rebuildError) throw rebuildError;
-          if (!this.closed && replacesPoints && (positionsBefore || viewportToRestore)) {
+          if (!this.closed && replacesTables && (positionsBefore || viewportToRestore)) {
             // Finish continuity for this actual table revision even when another
             // update is queued. The next job must read matching IDs and coordinates.
             this.graph.pause();
@@ -491,7 +561,10 @@ export class RendererSession {
         const renderingMs = performance.now() - started;
         if (dataChanged) this.publishDiagnostics({ lastDataUpdateMs: renderingMs });
         // Failed configurations can also commit tables. Only a verified render retires the bytes.
-        if (this.isCurrent(revision)) data.ipc = null;
+        if (this.isCurrent(revision)) {
+          this.installed = appliedConfig ? callbacks : undefined;
+          data.ipc = null;
+        }
         return {
           pointsCount: stats.pointsCount,
           linksCount: stats.linksCount,
@@ -506,6 +579,7 @@ export class RendererSession {
         }
         if (!this.isCurrent(revision)) return null;
         this.ready = false;
+        this.installed = undefined;
         throw error;
       }
     });
@@ -632,6 +706,7 @@ export class RendererSession {
       this.edgeIndices = undefined;
       this.evidenceEdges = undefined;
       this.currentConfig = null;
+      this.installed = undefined;
       this.currentLayout = undefined;
       this.lastViewport = null;
       this.diagnosticListeners.clear();
@@ -711,6 +786,7 @@ export class RendererSession {
       operation();
     } catch (error) {
       this.ready = false;
+      this.installed = undefined;
       this.reportError(error);
     }
   }
@@ -750,12 +826,15 @@ export class RendererSession {
         return;
       // This changes only Cosmos's outline mask; all data columns and source tables retain identity.
       const config = { ...this.currentConfig, outlinedPointIndices: indices };
+      const installed = this.installed;
+      this.installed = undefined;
       await this.graph.setConfig(config);
       this.publishDiagnostics({
         configurations: this.diagnosticState.configurations + 1,
       });
       if (!this.isCurrent(revision)) return;
       this.currentConfig = config;
+      this.installed = installed;
       this.graph.setFocusedPoint(this.inspectionFocusIndex());
       this.publishDiagnostics({ outlinedCount: indices.length });
     }).catch((error: unknown) => {

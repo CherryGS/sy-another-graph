@@ -39,6 +39,31 @@ it.each([1, 2])("preserves retry bytes when detached upload %i fails", async (fa
   expect(reencode).not.toHaveBeenCalled();
 });
 
+it("keeps the shared table and retry bytes on a failed partial upload", async () => {
+  const insert = vi.fn(async (_bytes: Uint8Array) => {});
+  const query = vi.fn();
+  const tables = new GraphTableStore({ insertArrowFromIPCStream: insert, query }, encode);
+  const initial = await prepareGraph([], [], signal, encode);
+  const first = await tables.stage(initial, signal);
+  await tables.commit(first);
+  const next = {
+    ...initial,
+    linkKey: Symbol(),
+    ipc: { ...initial.ipc!, points: new Uint8Array() },
+  };
+  insert.mockImplementationOnce(async (bytes) => {
+    structuredClone(bytes, { transfer: [bytes.buffer as ArrayBuffer] });
+    throw new Error("links upload failed");
+  });
+  await expect(tables.stage(next, signal)).rejects.toThrow("links upload failed");
+  expect(query).toHaveBeenCalledOnce();
+  expect(query.mock.calls[0][0]).not.toContain(first.points);
+  expect(query.mock.calls[0][0]).not.toContain(first.links);
+  expect(next.ipc.links.byteLength).toBeGreaterThan(0);
+  expect((await tables.stage(next, signal)).points).toBe(first.points);
+  expect(insert).toHaveBeenCalledTimes(4);
+});
+
 it("does not cache or upload a cancelled regeneration", async () => {
   const prepared = await prepareGraph([], [], signal, encode);
   prepared.ipc = null;
@@ -223,7 +248,24 @@ it("exposes real indexed DuckDB tables and retires only replaced graph data", as
   expect(await store.stage(prepared, signal)).toBe(first);
   expect(prepared.ipc).toBeNull();
 
-  const second = await store.stage({ ...prepared }, signal);
+  const renamed = await prepareGraph(
+    prepared.indexToNode.map((node) => ({ ...node, label: node.label + "!" })),
+    prepared.indexToEdge,
+    signal,
+    encode,
+    prepared.searchOrigins,
+    prepared,
+  );
+  expect(renamed.ipc?.links.byteLength).toBe(0);
+  const cancelled = await store.stage(renamed, signal);
+  expect(cancelled.links).toBe(first.links);
+  await store.discard(cancelled);
+  expect(connection.query(`SELECT * FROM "${first.links}"`).numRows).toBe(1);
+  const second = await store.stage(renamed, signal);
+  expect(second.links).toBe(first.links);
+  expect(
+    connection.query(`SELECT label FROM "${second.points}" WHERE id='alpha'`).get(0)?.label,
+  ).toBe("Alpha!");
   // The previous renderer can still read its source until the replacement commits.
   expect(
     Number(connection.query(`SELECT COUNT(*) AS total FROM "${first.points}"`).get(0)?.total),
@@ -237,6 +279,28 @@ it("exposes real indexed DuckDB tables and retires only replaced graph data", as
   expect(
     Number(connection.query(`SELECT COUNT(*) AS total FROM "${second.points}"`).get(0)?.total),
   ).toBe(2);
+  const weighted = await prepareGraph(
+    renamed.indexToNode,
+    [{ ...renamed.indexToEdge[0], weight: 9 }],
+    signal,
+    encode,
+    renamed.searchOrigins,
+    renamed,
+  );
+  expect(weighted.ipc?.points.byteLength).toBe(0);
+  const third = await store.stage(weighted, signal);
+  expect(third.points).toBe(second.points);
+  expect(third.links).not.toBe(second.links);
+  await store.commit(third);
+  expect(connection.query(`SELECT * FROM "${third.points}"`).numRows).toBe(2);
+  expect(connection.query(`SELECT weight FROM "${third.links}"`).get(0)?.weight).toBe(9);
+  // A partial result must also recover if the shared table disappeared before staging.
+  await store.clear();
+  const recovered = await store.stage(weighted, signal);
+  expect(
+    connection.query(`SELECT label FROM "${recovered.points}" WHERE id='alpha'`).get(0)?.label,
+  ).toBe("Alpha!");
+  await store.commit(recovered);
   // Losing the active tables requires a fresh encoding of the same prepared graph.
   await store.clear();
   const restored = await store.stage(prepared, signal);

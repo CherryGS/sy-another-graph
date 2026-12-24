@@ -16,6 +16,7 @@ export interface PreparationWorker {
 }
 interface Pending {
   request: number;
+  only?: GraphColumns["only"];
   points: number;
   links: number;
   resolve: (value: GraphIPC) => void;
@@ -61,6 +62,7 @@ export class GraphPreparationClient {
       signal.addEventListener("abort", abort, { once: true });
       this.pending = {
         request,
+        only: columns.only,
         points: columns.points.id.length,
         links: columns.links.sourceIndex.length,
         resolve,
@@ -147,8 +149,8 @@ export class GraphPreparationClient {
       !(data.ipc.links instanceof Uint8Array) ||
       !(data.ipc.points.buffer instanceof ArrayBuffer) ||
       !(data.ipc.links.buffer instanceof ArrayBuffer) ||
-      !data.ipc.points.byteLength ||
-      !data.ipc.links.byteLength ||
+      (data.ipc.points.byteLength === 0) !== (pending.only === "links") ||
+      (data.ipc.links.byteLength === 0) !== (pending.only === "points") ||
       !Number.isFinite(data.ipc.encodingMs) ||
       data.ipc.encodingMs < 0
     ) {
