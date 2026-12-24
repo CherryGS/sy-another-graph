@@ -13,26 +13,49 @@ import { encodeGraph } from "./encode-graph";
 import type { GraphEncoder } from "./preparation-protocol";
 
 const encode: GraphEncoder = async (columns) => encodeGraph(columns);
+const signal = new AbortController().signal;
 
-it("preserves IPC bytes when DuckDB detaches an upload that fails and is retried", async () => {
-  const prepared = await prepareGraph([], [], new AbortController().signal, encode);
-  const points = prepared.ipc.points.slice(),
-    links = prepared.ipc.links.slice();
-  let fail = true;
+it.each([1, 2])("preserves retry bytes when detached upload %i fails", async (failAt) => {
+  const prepared = await prepareGraph([], [], signal, encode);
+  const original = prepared.ipc!;
+  const points = original.points.slice(),
+    links = original.links.slice();
+  let attempt = 0;
   const insert = vi.fn(async (buffer: Uint8Array) => {
     structuredClone(buffer, { transfer: [buffer.buffer as ArrayBuffer] });
-    if (fail) {
-      fail = false;
-      throw new Error("Upload failed");
-    }
+    if (++attempt === failAt) throw new Error("Upload failed");
   });
-  const tables = new GraphTableStore({ insertArrowFromIPCStream: insert, query: vi.fn() });
-  await expect(tables.stage(prepared)).rejects.toThrow("Upload failed");
-  expect(prepared.ipc.points).toEqual(points);
-  await tables.stage(prepared);
-  expect(prepared.ipc.points).toEqual(points);
-  expect(prepared.ipc.links).toEqual(links);
-  expect(insert).toHaveBeenCalledTimes(3);
+  const reencode = vi.fn(encode);
+  const tables = new GraphTableStore(
+    { insertArrowFromIPCStream: insert, query: vi.fn() },
+    reencode,
+  );
+  await expect(tables.stage(prepared, signal)).rejects.toThrow("Upload failed");
+  expect(prepared.ipc).toBe(original);
+  await tables.stage(prepared, signal);
+  expect(original.points).toEqual(points);
+  expect(original.links).toEqual(links);
+  expect(insert).toHaveBeenCalledTimes(failAt + 2);
+  expect(reencode).not.toHaveBeenCalled();
+});
+
+it("does not cache or upload a cancelled regeneration", async () => {
+  const prepared = await prepareGraph([], [], signal, encode);
+  prepared.ipc = null;
+  const controller = new AbortController();
+  const insert = vi.fn();
+  const tables = new GraphTableStore(
+    { insertArrowFromIPCStream: insert, query: vi.fn() },
+    async (columns) => {
+      controller.abort();
+      return encodeGraph(columns);
+    },
+  );
+  await expect(tables.stage(prepared, controller.signal)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(prepared.ipc).toBeNull();
+  expect(insert).not.toHaveBeenCalled();
 });
 
 const require = createRequire(import.meta.url);
@@ -58,14 +81,17 @@ beforeAll(async () => {
   await database.instantiate();
   database.open({ path: ":memory:" });
   connection = database.connect();
-  store = new GraphTableStore({
-    async insertArrowFromIPCStream(buffer, options) {
-      connection.insertArrowFromIPCStream(buffer, options);
+  store = new GraphTableStore(
+    {
+      async insertArrowFromIPCStream(buffer, options) {
+        connection.insertArrowFromIPCStream(buffer, options);
+      },
+      async query(statement) {
+        return connection.query(statement);
+      },
     },
-    async query(statement) {
-      return connection.query(statement);
-    },
-  });
+    encode,
+  );
 }, 30_000);
 
 afterAll(() => {
@@ -100,7 +126,7 @@ it("exposes real indexed DuckDB tables and retires only replaced graph data", as
     encode,
     { matches: new Set(["alpha"]), projected: new Map() },
   );
-  const first = await store.stage(prepared);
+  const first = await store.stage(prepared, signal);
   expect(
     connection
       .query(`SELECT id, "index" FROM "${first.points}" ORDER BY "index"`)
@@ -134,9 +160,11 @@ it("exposes real indexed DuckDB tables and retires only replaced graph data", as
     },
   ]);
   await store.commit(first);
-  expect(await store.stage(prepared)).toBe(first);
+  prepared.ipc = null;
+  expect(await store.stage(prepared, signal)).toBe(first);
+  expect(prepared.ipc).toBeNull();
 
-  const second = await store.stage({ ...prepared });
+  const second = await store.stage({ ...prepared }, signal);
   // The previous renderer can still read its source until the replacement commits.
   expect(
     Number(connection.query(`SELECT COUNT(*) AS total FROM "${first.points}"`).get(0)?.total),
@@ -150,6 +178,26 @@ it("exposes real indexed DuckDB tables and retires only replaced graph data", as
   expect(
     Number(connection.query(`SELECT COUNT(*) AS total FROM "${second.points}"`).get(0)?.total),
   ).toBe(2);
+  // Losing the active tables requires a fresh encoding of the same prepared graph.
+  await store.clear();
+  const restored = await store.stage(prepared, signal);
+  expect(prepared.ipc).not.toBeNull();
+  expect(
+    connection
+      .query(`SELECT id, "index", "labelWeight" FROM "${restored.points}" ORDER BY "index"`)
+      .toArray()
+      .map((row) => row.toJSON()),
+  ).toEqual([
+    { id: "alpha", index: 0, labelWeight: 3 },
+    { id: "beta", index: 1, labelWeight: 1 },
+  ]);
+  expect(
+    connection
+      .query(`SELECT source, target, "sourceIndex", "targetIndex", weight FROM "${restored.links}"`)
+      .toArray()
+      .map((row) => row.toJSON()),
+  ).toEqual([{ source: "alpha", target: "beta", sourceIndex: 0, targetIndex: 1, weight: 2 }]);
+  await store.commit(restored);
   const withoutLinks = await prepareGraph(
     [
       {
@@ -166,7 +214,7 @@ it("exposes real indexed DuckDB tables and retires only replaced graph data", as
     new AbortController().signal,
     encode,
   );
-  const zero = await store.stage(withoutLinks);
+  const zero = await store.stage(withoutLinks, signal);
   expect(connection.query(`SELECT * FROM "${zero.links}"`).numRows).toBe(0);
   expect(
     connection

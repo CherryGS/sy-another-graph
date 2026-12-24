@@ -16,7 +16,8 @@ async function yieldToBrowser(signal: AbortSignal) {
 
 export interface PreparedGraph {
   config: CosmographConfig;
-  ipc: GraphIPC;
+  /** Retry bytes, retained only until the renderer validates the new tables. */
+  ipc: GraphIPC | null;
   indexToId: string[];
   indexToLabel: string[];
   indexToNode: readonly CanvasNode[];
@@ -29,14 +30,13 @@ export interface PreparedGraph {
 }
 
 /** Keep the source graph's stable indices at the boundary, then densely index the visible graph. */
-export async function prepareGraph(
+async function encodeInputs(
   nodes: readonly CanvasNode[],
   edges: readonly CanvasEdge[],
   signal: AbortSignal,
   encode: GraphEncoder,
   searchOrigins?: SearchOrigins,
-): Promise<PreparedGraph> {
-  const started = performance.now();
+) {
   signal.throwIfAborted();
   const id = new Array<string>(nodes.length);
   const indexToLabel = new Array<string>(nodes.length);
@@ -140,6 +140,37 @@ export async function prepareGraph(
     signal,
   );
   signal.throwIfAborted();
+  return { ipc, id, indexToLabel, accentedPointIndices, indexToEdge, idToIndex };
+}
+
+/** Recreate only on a table miss. The retained edges are already filtered and in upload order. */
+export async function restoreGraphIPC(
+  data: PreparedGraph,
+  signal: AbortSignal,
+  encode: GraphEncoder,
+): Promise<GraphIPC> {
+  const { ipc } = await encodeInputs(
+    data.indexToNode,
+    data.indexToEdge,
+    signal,
+    encode,
+    data.searchOrigins,
+  );
+  signal.throwIfAborted();
+  data.ipc = ipc;
+  return ipc;
+}
+
+export async function prepareGraph(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  signal: AbortSignal,
+  encode: GraphEncoder,
+  searchOrigins?: SearchOrigins,
+): Promise<PreparedGraph> {
+  const started = performance.now();
+  const { ipc, id, indexToLabel, accentedPointIndices, indexToEdge, idToIndex } =
+    await encodeInputs(nodes, edges, signal, encode, searchOrigins);
   return {
     ipc,
     config: {
@@ -174,7 +205,7 @@ export async function prepareGraph(
     indexToEdge,
     idToIndex,
     pointsCount: nodes.length,
-    linksCount: linkCount,
+    linksCount: indexToEdge.length,
     preparationMs: performance.now() - started,
     searchOrigins,
   };

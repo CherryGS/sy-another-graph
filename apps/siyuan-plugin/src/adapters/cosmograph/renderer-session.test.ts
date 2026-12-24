@@ -247,7 +247,8 @@ function harness() {
   };
   const tables = {
     active: null as UploadedGraph | null,
-    stage: vi.fn(async (prepared: PreparedGraph): Promise<UploadedGraph> => {
+    stage: vi.fn(async (prepared: PreparedGraph, signal: AbortSignal): Promise<UploadedGraph> => {
+      signal.throwIfAborted();
       if (tables.active?.prepared === prepared) return tables.active;
       const points = `points_${records.size}`;
       records.set(points, prepared);
@@ -941,11 +942,13 @@ describe("renderer lifetime", () => {
       await release.promise;
       await setConfig(config);
     });
-    const intermediate = h.session.update(dataWithIds(["b", "temporary", "a"]), {});
+    const temporary = dataWithIds(["b", "temporary", "a"]);
+    const intermediate = h.session.update(temporary, {});
     await started.promise;
     const latest = h.session.update(dataWithIds(["a", "b", "final"]), {});
     release.resolve();
     expect(await intermediate).toBeNull();
+    expect(temporary.ipc).not.toBeNull();
     await latest;
     expect([...h.graph.getPointPositions()]).toEqual([11, 22, 33, 44, 140, 150]);
     expect(h.session.getDiagnostics().chosenIds).toEqual(["a", "b"]);
@@ -969,6 +972,7 @@ describe("renderer lifetime", () => {
     const h = harness();
     const prepared = data();
     await h.session.update(prepared, {});
+    expect(prepared.ipc).toBeNull();
     h.graph.setPointPositions(new Float32Array([11, 22, 33, 44]));
     h.graph.setPointPositions.mockClear();
     h.graph.setZoomTransformByPointPositions.mockClear();
@@ -1007,12 +1011,49 @@ describe("renderer lifetime", () => {
     h.graph.setConfig.mockImplementationOnce(async (config) => {
       config.onGraphRebuildError?.(failure);
     });
-    await expect(h.session.update(data(), {})).rejects.toBe(failure);
+    const prepared = data();
+    const ipc = prepared.ipc;
+    await expect(h.session.update(prepared, {})).rejects.toBe(failure);
+    expect(h.tables.active?.prepared).toBe(prepared);
+    expect(prepared.ipc).toBe(ipc);
     expect(h.session.isInteractive).toBe(false);
     h.session.fit();
     h.session.controls("a", false);
     expect(h.fits).not.toHaveBeenCalled();
     expect(h.graph.selectPoints).not.toHaveBeenCalled();
+    await h.session.update(prepared, {});
+    expect(prepared.ipc).toBeNull();
+    await h.session.dispose();
+  });
+
+  it("keeps the upload bytes if the renderer reports incomplete tables after commit", async () => {
+    const h = harness();
+    const prepared = data();
+    const ipc = prepared.ipc;
+    h.graph.setConfig.mockResolvedValueOnce(undefined);
+    await expect(h.session.update(prepared, {})).rejects.toThrow();
+    expect(h.tables.active?.prepared).toBe(prepared);
+    expect(prepared.ipc).toBe(ipc);
+    await h.session.dispose();
+  });
+
+  it("aborts a pending table rebuild when another revision takes over", async () => {
+    const h = harness();
+    const started = deferred();
+    h.tables.stage.mockImplementationOnce(
+      (_data, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          started.resolve();
+        }),
+    );
+    const previous = h.session.update(data("old"), {});
+    await started.promise;
+    const next = h.session.update(data("latest"), {});
+    expect(await previous).toBeNull();
+    await next;
+    expect(h.session.displayed?.indexToId[0]).toBe("latest");
+    expect(h.failure).not.toHaveBeenCalled();
     await h.session.dispose();
   });
 

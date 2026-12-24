@@ -6,12 +6,22 @@ import type { SearchOrigins } from "../../modules/search/origins";
 import type { CanvasEdge, CanvasNode } from "../../workbench/presentation/types";
 import { nodeColor } from "../../workbench/presentation/node-colors";
 
-const prepareGraph = (
+const prepareGraph = async (
   nodes: readonly CanvasNode[],
   edges: readonly CanvasEdge[],
   signal: AbortSignal,
   origins?: SearchOrigins,
-) => prepareWithEncoder(nodes, edges, signal, async (columns) => encodeGraph(columns), origins);
+) => {
+  const prepared = await prepareWithEncoder(
+    nodes,
+    edges,
+    signal,
+    async (columns) => encodeGraph(columns),
+    origins,
+  );
+  if (!prepared.ipc) throw new Error("Expected encoded graph before upload");
+  return { ...prepared, ipc: prepared.ipc };
+};
 
 function node(id: string, index: number): CanvasNode {
   return {

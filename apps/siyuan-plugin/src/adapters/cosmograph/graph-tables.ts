@@ -1,6 +1,7 @@
 import type { AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 
-import type { PreparedGraph } from "./prepare-graph";
+import { restoreGraphIPC, type PreparedGraph } from "./prepare-graph";
+import type { GraphEncoder } from "./preparation-protocol";
 
 export interface UploadedGraph {
   prepared: PreparedGraph;
@@ -15,13 +16,18 @@ export class GraphTableStore {
   active: UploadedGraph | null = null;
   private sequence = 0;
   private readonly connection: GraphConnection;
+  private readonly encode: GraphEncoder;
 
-  constructor(connection: GraphConnection) {
+  constructor(connection: GraphConnection, encode: GraphEncoder) {
     this.connection = connection;
+    this.encode = encode;
   }
 
-  async stage(prepared: PreparedGraph): Promise<UploadedGraph> {
+  async stage(prepared: PreparedGraph, signal: AbortSignal): Promise<UploadedGraph> {
+    signal.throwIfAborted();
     if (this.active?.prepared === prepared) return this.active;
+    const ipc = prepared.ipc ?? (await restoreGraphIPC(prepared, signal, this.encode));
+    signal.throwIfAborted();
     const generation = ++this.sequence;
     const uploaded: UploadedGraph = {
       prepared,
@@ -30,12 +36,13 @@ export class GraphTableStore {
     };
     try {
       // DuckDB transfers/detaches these buffers. Keep the prepared bytes intact for retries.
-      await this.connection.insertArrowFromIPCStream(prepared.ipc.points.slice(), {
+      await this.connection.insertArrowFromIPCStream(ipc.points.slice(), {
         name: uploaded.points,
         create: true,
       });
       if (uploaded.links) {
-        await this.connection.insertArrowFromIPCStream(prepared.ipc.links.slice(), {
+        signal.throwIfAborted();
+        await this.connection.insertArrowFromIPCStream(ipc.links.slice(), {
           name: uploaded.links,
           create: true,
         });

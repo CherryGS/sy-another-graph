@@ -197,6 +197,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
   const [hovered, setHovered] = useState<CanvasNode | null>(null);
   const context = hovered ? nodeContext(hovered, props.notebookNames, searchOrigins) : null;
   const [retry, setRetry] = useState(0);
+  const [preparationRetry, setPreparationRetry] = useState(0);
   useLayoutEffect(() => {
     latestProps.current = props;
   });
@@ -354,7 +355,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         const graph = new Cosmograph(element, base, database);
         owned = new RendererSession(
           graph,
-          new GraphTableStore(database.connection),
+          new GraphTableStore(database.connection, preparation.current!.encode),
           database.drain,
           database.dispose,
           fail,
@@ -507,7 +508,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         }
       });
     return () => controller.abort();
-  }, [nodes, edges, searchOrigins, retry]);
+  }, [nodes, edges, searchOrigins, preparationRetry]);
 
   useEffect(() => {
     if (!session || !prepared) return;
@@ -718,7 +719,11 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         initializing={!session}
         preparing={isPreparing}
         nodeCount={nodes.length}
-        onRetry={() => setRetry((value) => value + 1)}
+        onRetry={() => {
+          // A failed upload still owns its retry bytes. Rebuild inputs only if preparation failed.
+          if (!prepared) setPreparationRetry((value) => value + 1);
+          setRetry((value) => value + 1);
+        }}
       />
     </div>
   );

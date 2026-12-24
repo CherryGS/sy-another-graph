@@ -98,6 +98,7 @@ export class RendererSession {
   private revision = 0;
   private closed = false;
   private ready = false;
+  private staging: AbortController | undefined;
   private currentData: PreparedGraph | null = null;
   private currentConfig: CosmographConfig | null = null;
   private currentLayout: LayerCoordinates | undefined;
@@ -213,6 +214,7 @@ export class RendererSession {
   suspend() {
     this.revision++;
     this.ready = false;
+    this.staging?.abort();
     this.cancelFit();
     this.cancelRefresh();
     this.outlineRevision++;
@@ -268,7 +270,12 @@ export class RendererSession {
             pinnedCount: 0,
           });
         } else {
-          uploaded = await this.tables.stage(data);
+          this.staging = new AbortController();
+          try {
+            uploaded = await this.tables.stage(data, this.staging.signal);
+          } finally {
+            this.staging = undefined;
+          }
           if (!this.isCurrent(revision)) {
             await this.tables.discard(uploaded);
             return null;
@@ -483,6 +490,8 @@ export class RendererSession {
         this.scheduleFit(dataChanged ? 180 : 0);
         const renderingMs = performance.now() - started;
         if (dataChanged) this.publishDiagnostics({ lastDataUpdateMs: renderingMs });
+        // Failed configurations can also commit tables. Only a verified render retires the bytes.
+        if (this.isCurrent(revision)) data.ipc = null;
         return {
           pointsCount: stats.pointsCount,
           linksCount: stats.linksCount,
