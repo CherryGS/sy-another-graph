@@ -10,7 +10,16 @@ import { useLocale } from "../../shared/i18n/react";
 
 import { Cosmograph, type CosmographConfig } from "@cosmograph/cosmograph";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useVisibleTask } from "./use-visible-task";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createLocalDuckDB, type LocalDuckDB } from "./local-duckdb";
 
 import { prepareGraph, type PreparedGraph } from "./prepare-graph";
@@ -154,7 +163,13 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     }),
     [diagnostics],
   );
-  const [prepared, setPrepared] = useState<PreparedGraph | null>(null);
+  const [preparationRetry, setPreparationRetry] = useState(0);
+  const input = useMemo(
+    () => ({ nodes, edges, searchOrigins, preparationRetry }),
+    [nodes, edges, searchOrigins, preparationRetry],
+  );
+  const [ready, setReady] = useState<{ input: typeof input; graph: PreparedGraph } | null>(null);
+  const prepared = ready?.input === input ? ready.graph : null;
   const layered = useMemo(
     () =>
       settings.layoutMode === "layered" && props.layers?.graph === props.analysisGraph
@@ -197,7 +212,6 @@ export function CosmographCanvas(props: GraphCanvasProps) {
   const [hovered, setHovered] = useState<CanvasNode | null>(null);
   const context = hovered ? nodeContext(hovered, props.notebookNames, searchOrigins) : null;
   const [retry, setRetry] = useState(0);
-  const [preparationRetry, setPreparationRetry] = useState(0);
   useLayoutEffect(() => {
     latestProps.current = props;
   });
@@ -220,7 +234,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     };
   }, []);
 
-  useEffect(() => {
+  const initializeCanvas = useCallback(() => {
     const controller = new AbortController();
     const priorCleanup = previousCleanup;
     let database: LocalDuckDB | undefined;
@@ -478,9 +492,10 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         else await database?.dispose();
       })().catch(reportCleanupError);
     };
-  }, [retry]);
+  }, []);
+  useVisibleTask(visible, initializeCanvas, retry);
 
-  useEffect(() => {
+  const prepareCanvas = useCallback(() => {
     const controller = new AbortController();
     latestProps.current.onContextMenu?.(null);
     dragLabels.current?.end();
@@ -491,13 +506,19 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     owner.current?.suspend();
     // eslint-disable-next-line react/set-state-in-effect -- Publish the external renderer's preparation state.
     setIsPreparing(true);
-    setPrepared(null);
+    setReady(null);
     setError(null);
     setHovered(null);
-    void prepareGraph(nodes, edges, controller.signal, preparation.current!.encode, searchOrigins)
+    void prepareGraph(
+      input.nodes,
+      input.edges,
+      controller.signal,
+      preparation.current!.encode,
+      input.searchOrigins,
+    )
       .then((result) => {
         if (!controller.signal.aborted) {
-          setPrepared(result);
+          setReady({ input, graph: result });
           setIsPreparing(false);
         }
       })
@@ -508,9 +529,10 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         }
       });
     return () => controller.abort();
-  }, [nodes, edges, searchOrigins, preparationRetry]);
+  }, [input]);
+  useVisibleTask(visible, prepareCanvas);
 
-  useEffect(() => {
+  const renderCanvas = useCallback(() => {
     if (!session || !prepared) return;
     let active = true;
     latestProps.current.onContextMenu?.(null);
@@ -591,6 +613,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     grouping?.background,
     layered,
   ]);
+  useVisibleTask(visible, renderCanvas);
 
   useLayoutEffect(() => {
     if (!visible) {
