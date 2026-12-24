@@ -390,6 +390,9 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
           copies - 1,
         );
       cursor = row.id;
+      // Only native names and aliases are consumed from block attributes.
+      if (row.ial && !/(?:^|\s)(?:name|alias)="/.test(row.ial)) row.ial = "";
+      if (row.markdown === row.content) row.markdown = row.content;
     }
     blocks.push(...page);
     if (blocks.length > initialBlocks.total || blockRows > initialBlocks.rows)

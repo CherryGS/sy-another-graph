@@ -26,12 +26,17 @@ export function useMentions(
   const [snapshot, setSnapshot] = useState<MentionSnapshot>(EMPTY_MENTION_SNAPSHOT);
   const client = useRef<MentionClient | null>(null);
   const selected = mode === "selected" ? chosenIds : NO_SELECTION;
-  const scope = useMemo(() => (data && graph ? mentionScope(data, graph) : null), [data, graph]);
+  const enabled = mode !== "off";
+  const blocks = data?.mentionBlocks;
+  const scope = useMemo(
+    () => (enabled && data && graph ? mentionScope(data, graph) : null),
+    [enabled, data, graph],
+  );
   const input = useMemo(
     () =>
-      data?.mentionBlocks && scope
+      blocks && scope
         ? {
-            blocks: data.mentionBlocks,
+            blocks,
             scope,
             mode,
             chosenIds: selected,
@@ -39,7 +44,7 @@ export function useMentions(
             excludedPatterns,
           }
         : null,
-    [data, scope, mode, selected, excludedPhrases, excludedPatterns],
+    [blocks, scope, mode, selected, excludedPhrases, excludedPatterns],
   );
   useEffect(() => {
     const current = new MentionClient(
@@ -54,14 +59,15 @@ export function useMentions(
   }, []);
   useEffect(() => {
     if (input) client.current?.update(input);
-  }, [input]);
+    else client.current?.suspend(blocks);
+  }, [input, blocks]);
   const current = snapshot.input === input && input !== null;
   return {
     ...snapshot,
     result: current ? snapshot.result : EMPTY_MENTION_RESULT,
     pending: input !== null && (!current || snapshot.pending),
     error:
-      data && !data.mentionBlocks
+      enabled && data && !blocks
         ? t("text.refreshTheGraphToReadTheTextNeeded")
         : current
           ? text(snapshot.error)

@@ -69,6 +69,7 @@ export class MentionClient {
 
   update(input: MentionInput): void {
     if (this.closed) return;
+    if (input.mode === "off") return this.suspend(input.blocks);
     const excludedPhrases = normalizeExcludedPhrases(input.excludedPhrases ?? []);
     const excludedPatterns = normalizeExcludedPatterns(input.excludedPatterns ?? []);
     const exclusionKey = JSON.stringify([excludedPhrases, excludedPatterns]);
@@ -128,7 +129,7 @@ export class MentionClient {
       this.request++;
       this.set({
         input,
-        pending: input.mode !== "off" && !(input.mode === "selected" && !input.chosenIds.length),
+        pending: !(input.mode === "selected" && !input.chosenIds.length),
         result: EMPTY_MENTION_RESULT,
         error: "",
       });
@@ -149,6 +150,37 @@ export class MentionClient {
         result: EMPTY_MENTION_RESULT,
         error: failureOf(error),
       });
+    }
+  }
+
+  suspend(blocks: MentionBlock[] | undefined): void {
+    if (this.closed) return;
+    if (this.blocks !== blocks || this.fatalError) {
+      this.stopWorker();
+      this.blocks = null;
+      this.scope = null;
+      this.fatalError = "";
+      if (this.snapshot !== EMPTY_MENTION_SNAPSHOT) {
+        this.snapshot = EMPTY_MENTION_SNAPSHOT;
+        this.publish(this.snapshot);
+      }
+      return;
+    }
+    if (!this.snapshot.input) return;
+    // Drop the old scope and cancel its query without rebuilding the corpus.
+    this.scope = null;
+    this.request++;
+    this.set({ input: null, pending: false, result: EMPTY_MENTION_RESULT, error: "" });
+    try {
+      this.worker?.postMessage({
+        kind: "scope",
+        revision: this.revision,
+        scopeRevision: ++this.scopeRevision,
+        scope: { entries: [], explicitPairs: [] },
+      });
+    } catch {
+      this.stopWorker();
+      this.blocks = null;
     }
   }
 

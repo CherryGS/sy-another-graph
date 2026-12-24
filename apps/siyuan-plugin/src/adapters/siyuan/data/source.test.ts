@@ -110,7 +110,7 @@ describe("SiYuan source block graph", () => {
       "c",
       "doc-000000",
       "doc-000000",
-      "",
+      '{: updated="20261201000000" custom-name="unused"}',
       "```\nDocument 1\n```",
     );
     mockSiYuan(database);
@@ -120,7 +120,10 @@ describe("SiYuan source block graph", () => {
       markdown: "Document 1 `inline`",
       ial: '{: name="Passage" alias="Alias"}',
     });
-    expect(graph.mentionBlocks!.find((block) => block.id === "code")!.markdown).toBeNull();
+    expect(graph.mentionBlocks!.find((block) => block.id === "code")).toMatchObject({
+      markdown: null,
+      ial: "",
+    });
     expect(graph.mentionBlocks!.find((block) => block.id === "doc-000001")!.title).toBe(
       "Document 1",
     );

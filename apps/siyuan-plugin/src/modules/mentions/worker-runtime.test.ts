@@ -130,6 +130,57 @@ class WorkerStub extends EventTarget implements MentionWorkerPort {
 }
 
 describe("mention client revision boundaries", () => {
+  it("starts lazily, cancels stale queries and reuses only a compatible corpus", () => {
+    const workers: WorkerStub[] = [];
+    const states: MentionSnapshot[] = [];
+    const client = new MentionClient(
+      () => {
+        const worker = new WorkerStub();
+        workers.push(worker);
+        return worker;
+      },
+      (state) => states.push(state),
+    );
+    const input: MentionInput = { blocks, scope, mode: "all", chosenIds: [] };
+    client.update({ ...input, mode: "off" });
+    expect(workers).toHaveLength(0);
+    client.update(input);
+    const worker = workers[0];
+    worker.emit({ kind: "ready", revision: 1, progress: EMPTY_MENTION_PROGRESS });
+    client.suspend(blocks);
+    expect(states.at(-1)).toMatchObject({
+      input: null,
+      ready: true,
+      pending: false,
+      result: { edges: [] },
+    });
+    const count = states.length;
+    worker.emit({
+      kind: "result",
+      revision: 1,
+      scopeRevision: 1,
+      request: 1,
+      result: { edges: [], truncated: true, ambiguousEdges: 0 },
+    });
+    expect(states).toHaveLength(count);
+    client.update(input);
+    expect(worker.messages.map((m) => m.kind)).toEqual([
+      "load",
+      "scope",
+      "query",
+      "scope",
+      "scope",
+      "query",
+    ]);
+    client.suspend(blocks);
+    client.suspend([...blocks]);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(states.at(-1)).toMatchObject({ input: null, ready: false });
+    client.update({ ...input, blocks: [...blocks] });
+    expect(workers[1].messages[0].kind).toBe("load");
+    client.dispose();
+  });
+
   it("terminates a stuck regex build and recovers when its rules change", () => {
     vi.useFakeTimers();
     const workers: WorkerStub[] = [];
