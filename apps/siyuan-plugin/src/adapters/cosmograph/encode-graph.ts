@@ -1,4 +1,14 @@
-import { Table, tableFromArrays, tableToIPC, vectorFromArray, Utf8 } from "apache-arrow";
+import {
+  Dictionary,
+  makeVector,
+  Table,
+  tableFromArrays,
+  tableToIPC,
+  Uint8,
+  Uint32,
+  vectorFromArray,
+  Utf8,
+} from "apache-arrow";
 import { EDGE_COLORS, type GraphColumns, type GraphIPC } from "./preparation-protocol";
 
 const HTML_ENTITIES: Record<string, string> = {
@@ -33,16 +43,13 @@ export function encodeGraph(columns: GraphColumns): GraphIPC {
     degree: input.degree,
     labelWeight,
   });
-  const source = Array.from(edges.sourceIndex, (position) => input.id[position]);
-  const target = Array.from(edges.targetIndex, (position) => input.id[position]);
-  const color = Array.from(edges.colorIndex, (position) => EDGE_COLORS[position]);
-  // Keep the schema even for a zero-edge graph: the renderer still queries the link table.
+  const { source, target, color } = linkStrings(input.id, edges);
   const links = new Table({
-    source: vectorFromArray(source, new Utf8()),
-    target: vectorFromArray(target, new Utf8()),
+    source,
+    target,
     sourceIndex: vectorFromArray(edges.sourceIndex),
     targetIndex: vectorFromArray(edges.targetIndex),
-    color: vectorFromArray(color, new Utf8()),
+    color,
     weight: vectorFromArray(edges.weight),
     width: vectorFromArray(edges.width),
     style: vectorFromArray(edges.style),
@@ -51,5 +58,37 @@ export function encodeGraph(columns: GraphColumns): GraphIPC {
     points: tableToIPC(points, "stream"),
     links: tableToIPC(links, "stream"),
     encodingMs: performance.now() - started,
+  };
+}
+
+function linkStrings(ids: string[], edges: GraphColumns["links"]) {
+  // Avoid dictionary metadata on tiny graphs and sending every isolated ID on sparse ones.
+  if (edges.sourceIndex.length < 128 || edges.sourceIndex.length < ids.length) {
+    const endpoint = (indices: Uint32Array) =>
+      vectorFromArray(
+        Array.from(indices, (index) => ids[index]),
+        new Utf8(),
+      );
+    return {
+      source: endpoint(edges.sourceIndex),
+      target: endpoint(edges.targetIndex),
+      color: vectorFromArray(
+        Array.from(edges.colorIndex, (index) => EDGE_COLORS[index]),
+        new Utf8(),
+      ),
+    };
+  }
+
+  // Dense indices already address these strings. Share one IPC dictionary across both endpoints.
+  const dictionary = vectorFromArray(ids, new Utf8());
+  const type = new Dictionary(new Utf8(), new Uint32());
+  return {
+    source: makeVector({ type, data: edges.sourceIndex, dictionary }),
+    target: makeVector({ type, data: edges.targetIndex, dictionary }),
+    color: makeVector({
+      type: new Dictionary(new Utf8(), new Uint8()),
+      data: edges.colorIndex,
+      dictionary: vectorFromArray(EDGE_COLORS, new Utf8()),
+    }),
   };
 }

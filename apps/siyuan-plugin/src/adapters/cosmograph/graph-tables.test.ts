@@ -10,7 +10,7 @@ import {
 import { GraphTableStore } from "./graph-tables";
 import { prepareGraph } from "./prepare-graph";
 import { encodeGraph } from "./encode-graph";
-import type { GraphEncoder } from "./preparation-protocol";
+import { EDGE_COLORS, EDGE_KINDS, type GraphEncoder } from "./preparation-protocol";
 
 const encode: GraphEncoder = async (columns) => encodeGraph(columns);
 const signal = new AbortController().signal;
@@ -97,6 +97,65 @@ beforeAll(async () => {
 afterAll(() => {
   connection?.close();
   database?.reset();
+});
+
+it("loads shared endpoint dictionaries as ordinary DuckDB strings after filtering", async () => {
+  const nodes = Array.from({ length: 257 }, (_, i) => ({
+    id: `文档-${String(i).padStart(7, "0")}`,
+    index: i * 2,
+    label: "Document",
+    notebook: "test",
+    path: "",
+    degree: 4,
+    color: "#abcabc",
+  }));
+  const edges = Array.from({ length: nodes.length * 2 }, (_, i) => ({
+    source: nodes[i % nodes.length].index,
+    target: nodes[(i * 3) % nodes.length].index,
+    kind: EDGE_KINDS[i % EDGE_KINDS.length],
+    weight: i + 1,
+  }));
+  const prepared = await prepareGraph(
+    nodes,
+    [{ ...edges[0], source: 1 }, ...edges],
+    signal,
+    encode,
+  );
+  const tables = await store.stage(prepared, signal);
+  await store.commit(tables);
+  expect(
+    connection
+      .query(`DESCRIBE "${tables.links}"`)
+      .toArray()
+      .map((row) => row.column_type),
+  ).toEqual([
+    "VARCHAR",
+    "VARCHAR",
+    "UINTEGER",
+    "UINTEGER",
+    "VARCHAR",
+    "FLOAT",
+    "FLOAT",
+    "UTINYINT",
+  ]);
+  expect(
+    connection
+      .query(
+        `SELECT source, target, "sourceIndex", "targetIndex", color, weight FROM "${tables.links}" ORDER BY weight`,
+      )
+      .toArray()
+      .map((row) => row.toJSON()),
+  ).toEqual(
+    edges.map(({ source, target, kind, weight }) => ({
+      source: nodes[source / 2].id,
+      target: nodes[target / 2].id,
+      sourceIndex: source / 2,
+      targetIndex: target / 2,
+      color: EDGE_COLORS[EDGE_KINDS.indexOf(kind)],
+      weight,
+    })),
+  );
+  await store.clear();
 });
 
 it("exposes real indexed DuckDB tables and retires only replaced graph data", async () => {

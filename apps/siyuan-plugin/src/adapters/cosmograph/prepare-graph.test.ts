@@ -111,6 +111,24 @@ describe("prepareGraph", () => {
     expect(result.config.linkStyleBy).toBe("style");
   });
 
+  it("shares one endpoint dictionary on dense graphs and omits isolated IDs on sparse ones", async () => {
+    const nodes = Array.from({ length: 256 }, (_, i) => node(`document-${i}`, i));
+    const edges = nodes.map((_, i) => ({
+      source: i,
+      target: (i + 1) % nodes.length,
+      kind: "reference" as const,
+      weight: 1,
+    }));
+    const signal = new AbortController().signal;
+    const dense = tableFromIPC((await prepareGraph(nodes, edges, signal)).ipc.links);
+    const dictionary = dense.getChild("source")!.data[0].dictionary;
+    expect(dictionary).toBeDefined();
+    expect(dense.getChild("target")!.data[0].dictionary).toBe(dictionary);
+    const sparse = tableFromIPC((await prepareGraph(nodes, edges.slice(0, 128), signal)).ipc.links);
+    expect(sparse.getChild("source")!.type.toString()).toBe("Utf8");
+    expect(sparse.getChild("target")!.get(127)).toBe("document-128");
+  });
+
   it("supports a graph containing nodes without any visible edges", async () => {
     const result = await prepareGraph([node("alpha", 3)], [], new AbortController().signal);
     expect(result.pointsCount).toBe(1);
