@@ -36,6 +36,9 @@ function databaseFixture(count: number, includeReferences = true) {
   return database;
 }
 
+const isPacked = (stmt: string) => stmt.startsWith("SELECT count(*) AS ids");
+const isBlockPage = (stmt: string) => stmt.startsWith("SELECT id, box") || isPacked(stmt);
+
 interface ApiHarnessOptions {
   pageSize?: number;
   beforeQuery?: (statement: string) => void;
@@ -67,7 +70,7 @@ function mockSiYuan(database: DatabaseSync, options: ApiHarnessOptions = {}) {
     statements.push(body.stmt);
     options.beforeQuery?.(body.stmt);
     let rows = database.prepare(body.stmt).all();
-    if (body.stmt.startsWith("SELECT id, box") || body.stmt.startsWith("SELECT json_group_array")) {
+    if (isBlockPage(body.stmt) || body.stmt.startsWith("SELECT json_group_array")) {
       rows = rows.slice(0, options.pageSize ?? 1000);
       rows = (options.overridePage?.(body.stmt, rows) as typeof rows) ?? rows;
     }
@@ -404,7 +407,8 @@ describe("SiYuan keyset pagination through the API", () => {
     expect(graph.warnings).toEqual([
       expect.objectContaining({ code: "duplicate-blocks", count: 2006, detailCount: 2 }),
     ]);
-    expect(statements.filter((stmt) => stmt.startsWith("SELECT id, box"))).toHaveLength(9);
+    expect(statements.filter(isBlockPage)).toHaveLength(3);
+    expect(statements.filter(isPacked)).toHaveLength(2);
   });
 
   it("reports concurrent duplicate-index cleanup even when distinct identities stay unchanged", async () => {
@@ -418,7 +422,7 @@ describe("SiYuan keyset pagination through the API", () => {
     mockSiYuan(database, {
       pageSize: 2,
       beforeQuery: (stmt) => {
-        if (stmt.startsWith("SELECT id, box") && ++pages === 2)
+        if (isBlockPage(stmt) && ++pages === 2)
           database.prepare("DELETE FROM blocks WHERE rowid = 1").run();
       },
     });
@@ -516,9 +520,122 @@ describe("SiYuan keyset pagination through the API", () => {
     expect(graph.warnings).toEqual([]);
     expect(graph.notebooks.map((book) => book.id)).toEqual(["book"]);
     expect(graph.nodes[0].humanPath).toBeUndefined();
-    expect(statements.filter((stmt) => stmt.startsWith("SELECT id, box"))).toHaveLength(9);
+    expect(statements.filter(isBlockPage)).toHaveLength(3);
+    expect(statements.filter(isPacked)).toHaveLength(2);
     expect(statements.filter((stmt) => stmt.startsWith("SELECT json_group_array"))).toHaveLength(1);
     expect(new Set(graph.nodes.map((node) => node.id)).size).toBe(1057);
+  });
+
+  it("keeps ordinary block pages when the server honors the requested limit", async () => {
+    const { statements } = mockSiYuan(databaseFixture(2020, false));
+    const graph = await loadSiYuanGraph(new AbortController().signal, () => {});
+    expect(graph.nodes).toHaveLength(2020);
+    expect(statements.filter(isBlockPage)).toHaveLength(3);
+    expect(statements.some(isPacked)).toBe(false);
+  });
+
+  it("adapts to UTF-8 byte sizes and matches the ordinary snapshot including escaped and duplicate rows", async () => {
+    const database = databaseFixture(1500, false);
+    const content = '正文\n"引号"\\\t🌱'.repeat(200);
+    database
+      .prepare("UPDATE blocks SET content = ? WHERE id >= ? AND id < ?")
+      .run(content, documentId(64), documentId(320));
+    database
+      .prepare(
+        "INSERT INTO blocks(rowid,id,box,path,hpath,content,type,root_id,parent_id,ial,markdown) VALUES (9007199254740993,?, 'book', '/chosen.sy', '/标题', ?, 'p', ?, ?, ?, ?)",
+      )
+      .run(documentId(330), content, documentId(1), documentId(1), '{: name="标题"}', content);
+    mockSiYuan(database);
+    const load = () => loadSiYuanGraph(new AbortController().signal, () => {});
+    const ordinary = await load();
+    const sizes: number[] = [];
+    const { statements } = mockSiYuan(database, {
+      pageSize: 64,
+      overridePage: (stmt, rows) => {
+        if (isPacked(stmt)) sizes.push(Number(rows[0].bytes));
+        return rows;
+      },
+    });
+    const packed = await load();
+    expect(packed).toEqual({ ...ordinary, loadedAt: packed.loadedAt, loadMs: packed.loadMs });
+    expect(sizes.every((size) => size > 0 && size <= 1024 * 1024)).toBe(true);
+    const limits = statements
+      .filter(isPacked)
+      .map((stmt) => Number(stmt.match(/ORDER BY id LIMIT (\d+)/)?.[1]));
+    expect(limits[0]).toBe(256);
+    expect(limits[1]).toBeLessThan(limits[0]);
+    expect(Math.max(...limits.slice(2))).toBeGreaterThan(limits[0]);
+  });
+
+  it.each([
+    "unsupported",
+    "truncated",
+    "invalid JSON",
+    "count",
+    "copies",
+    "last",
+    "order",
+    "shape",
+  ])("falls back once at the last verified cursor on %s packed data", async (failure) => {
+    const database = databaseFixture(640, false);
+    let packed = 0;
+    const { statements } = mockSiYuan(database, {
+      pageSize: 64,
+      overridePage: (stmt, rows) => {
+        if (!isPacked(stmt) || ++packed !== 2) return rows;
+        const batch = rows[0];
+        const payload = String(batch.payload);
+        if (failure === "unsupported") throw new Error("unsupported window function");
+        if (failure === "truncated") batch.payload = payload.slice(0, -1);
+        if (failure === "invalid JSON") batch.payload = "!" + payload.slice(1);
+        if (failure === "count") batch.ids = 1;
+        if (failure === "copies") batch.copies = 1;
+        if (failure === "last") batch.last = documentId(0);
+        if (failure === "order" || failure === "shape") {
+          const data = JSON.parse(payload);
+          if (failure === "order") [data[0], data[1]] = [data[1], data[0]];
+          else data.at(-1).pop();
+          batch.payload = JSON.stringify(data);
+          batch.bytes = new TextEncoder().encode(String(batch.payload)).length;
+        }
+        return rows;
+      },
+    });
+    const progress: number[] = [];
+    const graph = await loadSiYuanGraph(new AbortController().signal, (event) => {
+      if (event.phase === "blocks") progress.push(event.completed);
+    });
+    expect(packed).toBe(2);
+    expect(statements.filter(isBlockPage)[3]).toContain("id > 'doc-000319'");
+    expect(progress).toEqual([64, 320, 384, 448, 512, 576, 640]);
+    expect(graph.nodes.map((node) => node.id)).toEqual(
+      Array.from({ length: 640 }, (_, i) => documentId(i)),
+    );
+    expect(graph.warnings).toEqual([]);
+  });
+
+  it("falls back when even the first pending block exceeds the packed byte budget", async () => {
+    const database = databaseFixture(10, false);
+    const huge = "图".repeat(360000);
+    database.prepare("UPDATE blocks SET content = ? WHERE id = ?").run(huge, documentId(2));
+    const { statements } = mockSiYuan(database, { pageSize: 2 });
+    const graph = await loadSiYuanGraph(new AbortController().signal, () => {});
+    expect(graph.nodes[2].content).toBe(huge);
+    expect(graph.nodes).toHaveLength(10);
+    expect(statements.filter(isPacked)).toHaveLength(1);
+    expect(statements.filter(isBlockPage)).toHaveLength(6);
+  });
+
+  it("does not retry ordinary pages after cancellation during a packed read", async () => {
+    const controller = new AbortController();
+    const { statements } = mockSiYuan(databaseFixture(30, false), {
+      pageSize: 2,
+      beforeQuery: (stmt) => {
+        if (isPacked(stmt)) controller.abort(new Error("source disposed"));
+      },
+    });
+    await expect(loadSiYuanGraph(controller.signal, () => {})).rejects.toThrow("source disposed");
+    expect(statements.filter(isBlockPage)).toHaveLength(2);
   });
 
   it("rejects an early empty block page when counts stayed unchanged", async () => {
@@ -526,8 +643,7 @@ describe("SiYuan keyset pagination through the API", () => {
     let pages = 0;
     mockSiYuan(database, {
       pageSize: 300,
-      overridePage: (stmt, rows) =>
-        stmt.startsWith("SELECT id, box") && ++pages === 2 ? [] : rows,
+      overridePage: (stmt, rows) => (isBlockPage(stmt) && ++pages >= 2 ? [] : rows),
     });
     await expect(loadSiYuanGraph(new AbortController().signal, () => {})).rejects.toThrow(
       "text.blockPaginationIsIncompleteRefreshAndRetry",
@@ -553,6 +669,7 @@ describe("SiYuan keyset pagination through the API", () => {
     const { statements } = mockSiYuan(database, {
       pageSize: 3,
       overridePage: (stmt, rows) => {
+        if (isPacked(stmt)) return [];
         if (!stmt.startsWith("SELECT id, box")) return rows;
         firstPage ??= rows;
         return firstPage;
@@ -570,7 +687,7 @@ describe("SiYuan keyset pagination through the API", () => {
     mockSiYuan(database, {
       pageSize: 5,
       beforeQuery: (stmt) => {
-        if (!stmt.startsWith("SELECT id, box") || ++pages !== 2) return;
+        if (!isBlockPage(stmt) || ++pages !== 2) return;
         database.prepare("DELETE FROM blocks WHERE id = ?").run(documentId(10));
         database
           .prepare("INSERT INTO blocks(id, box, path, content, type) VALUES (?, ?, ?, ?, ?)")
@@ -588,7 +705,7 @@ describe("SiYuan keyset pagination through the API", () => {
     mockSiYuan(database, {
       pageSize: 20,
       beforeQuery: (stmt) => {
-        if (!stmt.startsWith("SELECT id, box")) return;
+        if (!isBlockPage(stmt)) return;
         const id = `new-${++pages}`;
         database
           .prepare("INSERT INTO blocks(id, box, path, content, type) VALUES (?, ?, ?, ?, ?)")
@@ -596,7 +713,7 @@ describe("SiYuan keyset pagination through the API", () => {
       },
     });
     const graph = await loadSiYuanGraph(new AbortController().signal, () => {});
-    expect(pages).toBe(6);
+    expect(pages).toBe(2);
     expect(graph.nodes).toHaveLength(101);
     expect(graph.warnings.some((warning) => warning.code === "snapshot-changed")).toBe(true);
   });
@@ -658,9 +775,7 @@ describe("SiYuan keyset pagination through the API", () => {
     expect(graph.edges).toEqual([]);
     expect(graph.warnings).toEqual([]);
     expect(
-      statements.some(
-        (stmt) => stmt.startsWith("SELECT id, box") || stmt.startsWith("SELECT json_group_array"),
-      ),
+      statements.some((stmt) => isBlockPage(stmt) || stmt.startsWith("SELECT json_group_array")),
     ).toBe(false);
   });
 
@@ -786,7 +901,8 @@ describe("SiYuan keyset pagination through the API", () => {
     expect(graph.nodes.map((node) => node.path)).toEqual(
       [0, 1, 2].map((index) => `/${documentId(index)}.sy`),
     );
-    for (const statement of statements.filter((stmt) => stmt.startsWith("SELECT id, box"))) {
+    expect(statements.filter(isPacked)).toHaveLength(1);
+    for (const statement of statements.filter(isBlockPage)) {
       const plan = database
         .prepare(`EXPLAIN QUERY PLAN ${statement}`)
         .all()

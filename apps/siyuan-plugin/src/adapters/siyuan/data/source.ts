@@ -3,6 +3,13 @@ import type { SourceProgress } from "../../../core/diagnostics/progress";
 import { api } from "./api";
 import { addDatabaseGraph } from "./database-source";
 import { emptyDocumentIds } from "./empty-documents";
+import {
+  decodePackedBlocks,
+  MAX_BLOCKS,
+  packedBlockSql,
+  type IndexedBlockRow,
+  type PackedPage,
+} from "./packed-blocks";
 import { ReadIssueCollector } from "../../../core/diagnostics/read-issues";
 import { type GraphDataset, type GraphNode, type GraphEdge } from "../../../core/graph/types";
 export { api } from "./api";
@@ -29,10 +36,6 @@ interface BlockState {
   total: number;
   rows: number;
   last: string | null;
-}
-interface IndexedBlockRow extends BlockRow {
-  indexRows: number;
-  indexRowid: string;
 }
 interface ReferenceState {
   total: number;
@@ -85,6 +88,37 @@ function blockPageSql(cursor: string, high: string, pageSize: number): string {
       WHERE id > ${quote(cursor)} AND id <= ${quote(high)}
       GROUP BY id ORDER BY id LIMIT ${pageSize}
     ) AS picked ON blocks.rowid = picked.chosenRowid ORDER BY id`;
+}
+
+function blockPager(high: string, signal: AbortSignal) {
+  let ordinaryLimit = MAX_BLOCKS;
+  let packedLimit = 0;
+  return async (cursor: string, remaining: number) => {
+    const limit = Math.min(packedLimit, remaining);
+    if (limit > ordinaryLimit) {
+      const statement = packedBlockSql(blockPageSql(cursor, high, limit));
+      try {
+        const result = await sql<PackedPage>(statement, signal);
+        signal.throwIfAborted();
+        const decoded = decodePackedBlocks(result, cursor, high, limit);
+        if (decoded) {
+          packedLimit = decoded.nextLimit;
+          return decoded.page;
+        }
+      } catch {
+        signal.throwIfAborted();
+      }
+      // An unsupported query, oversized first row or corrupt envelope must not
+      // advance the cursor. Stay on ordinary pages for the rest of this load.
+      packedLimit = 0;
+    }
+    const page = await sql<IndexedBlockRow>(blockPageSql(cursor, high, ordinaryLimit), signal);
+    if (!cursor && page.length && page.length < Math.min(remaining, ordinaryLimit)) {
+      ordinaryLimit = page.length;
+      packedLimit = Math.min(MAX_BLOCKS, Math.max(256, ordinaryLimit * 2));
+    }
+    return page;
+  };
 }
 
 async function referenceState(signal: AbortSignal): Promise<ReferenceState> {
@@ -358,15 +392,12 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
     }));
   const blocks: BlockRow[] = [];
   const issues = new ReadIssueCollector();
-  const pageSize = 1000;
+  const readPage = blockPager(initialBlocks.last ?? "", signal);
   let cursor = "";
   let blockRows = 0;
   let hasDatabaseBlocks = false;
   while (initialBlocks.last !== null && cursor < initialBlocks.last) {
-    const page = await sql<IndexedBlockRow>(
-      blockPageSql(cursor, initialBlocks.last, pageSize),
-      signal,
-    );
+    const page = await readPage(cursor, initialBlocks.total - blocks.length);
     if (page.length === 0) break;
     // SiYuan or a proxy may return fewer rows than LIMIT. A short page is not
     // proof of exhaustion; always advance until the initial high watermark.
