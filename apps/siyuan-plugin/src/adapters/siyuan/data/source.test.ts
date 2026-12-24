@@ -90,6 +90,41 @@ function stalledFetch(_path: unknown, request: RequestInit): Promise<Response> {
 }
 
 describe("SiYuan source block graph", () => {
+  it("sorts multiple runs without changing native input order or reference endpoints", async () => {
+    const rows = Array.from({ length: 5001 }, (_, i) => {
+      const id = documentId(5000 - i);
+      return { id, content: id, box: "book", path: "/" + id + ".sy" };
+    });
+    const graph = await normalizeGraph(rows, [
+      { source: documentId(5000), target: documentId(0), weight: 2 },
+    ]);
+    expect(rows[0].id).toBe(documentId(5000));
+    expect(graph.nodes.map((node) => node.id)).toEqual(
+      Array.from({ length: 5001 }, (_, i) => documentId(i)),
+    );
+    expect(graph.edges[0]).toMatchObject({ source: 5000, target: 0, weight: 2 });
+  });
+
+  it("cancels a normalization pass at the next time slice", async () => {
+    const controller = new AbortController();
+    let time = 0;
+    vi.stubGlobal("performance", { now: () => time });
+    vi.stubGlobal("scheduler", { yield: async () => controller.abort() });
+    const rows = Array.from({ length: 700 }, (_, i) => ({
+      id: documentId(i),
+      content: "",
+      path: "",
+      box: "",
+      get type() {
+        time = 10;
+        return "d";
+      },
+    }));
+    await expect(normalizeGraph(rows, [], controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
   it("bypasses database graph copying only when every page lacks AV blocks", async () => {
     const enrich = vi.spyOn(databasesSource, "addDatabaseGraph");
     const database = databaseFixture(3);
@@ -151,8 +186,8 @@ describe("SiYuan source block graph", () => {
     );
     expect(graph.nodes.find((node) => node.id === "p")).not.toHaveProperty("markdown");
   });
-  it("retains actual reference endpoints, including self references, and document parents", () => {
-    const graph = normalizeGraph(
+  it("retains actual reference endpoints, including self references, and document parents", async () => {
+    const graph = await normalizeGraph(
       [
         { id: "b", content: "Child", box: "book", path: "/a/b.sy" },
         { id: "a", content: "Parent", box: "book", path: "/a.sy" },
@@ -172,7 +207,7 @@ describe("SiYuan source block graph", () => {
     expect(graph.skippedReferences).toBe(1);
   });
 
-  it("uses native indexed parents and retains block, document, and heading context", () => {
+  it("uses native indexed parents and retains block, document, and heading context", async () => {
     const makeBlock = (id: string, type: string, parent_id: string, content = id): BlockRow => ({
       id,
       type,
@@ -183,7 +218,7 @@ describe("SiYuan source block graph", () => {
       path: "/doc.sy",
     });
     const sourceText = `A passage ${"with source context ".repeat(12)}`;
-    const graph = normalizeGraph(
+    const graph = await normalizeGraph(
       [
         makeBlock("doc", "d", "", "Document title"),
         makeBlock("heading", "h", "doc", "Section title"),
@@ -234,8 +269,8 @@ describe("SiYuan source block graph", () => {
     expect(graph.skippedReferences).toBe(0);
   });
 
-  it("does not fabricate a document or loop indefinitely for incomplete parent context", () => {
-    const graph = normalizeGraph(
+  it("does not fabricate a document or loop indefinitely for incomplete parent context", async () => {
+    const graph = await normalizeGraph(
       [
         {
           id: "a",
@@ -266,7 +301,7 @@ describe("SiYuan source block graph", () => {
 
   it.each([false, true])(
     "retains full heading ancestry when ancestors sort before or after descendants (%s)",
-    (ancestorFirst) => {
+    async (ancestorFirst) => {
       const outer = ancestorFirst ? "a-outer" : "z-outer";
       const inner = ancestorFirst ? "b-inner" : "y-inner";
       const passage = ancestorFirst ? "z-passage" : "a-passage";
@@ -289,7 +324,7 @@ describe("SiYuan source block graph", () => {
         row("sibling", "p", outer, "Sibling passage"),
       ];
       for (const rows of [input, input.slice().reverse()]) {
-        const graph = normalizeGraph(rows, []);
+        const graph = await normalizeGraph(rows, []);
         expect(graph.nodes.find((node) => node.id === passage)).toMatchObject({
           heading: "Outer section › Inner section",
           humanPath: "/Research/Repeated document title",
@@ -308,7 +343,7 @@ describe("SiYuan source block graph", () => {
     },
   );
 
-  it("does not fabricate a heading path from a cycle or a different document's ancestor", () => {
+  it("does not fabricate a heading path from a cycle or a different document's ancestor", async () => {
     const row = (id: string, type: string, parent_id: string, root_id = "doc"): BlockRow => ({
       id,
       type,
@@ -318,7 +353,7 @@ describe("SiYuan source block graph", () => {
       box: "book",
       path: `/${root_id}.sy`,
     });
-    const graph = normalizeGraph(
+    const graph = await normalizeGraph(
       [
         row("a-heading", "h", "b-container"),
         row("b-container", "future-type", "a-heading"),

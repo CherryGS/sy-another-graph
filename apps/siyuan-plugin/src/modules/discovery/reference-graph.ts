@@ -1,3 +1,4 @@
+import { slicedSort } from "../../shared/lib/sliced-sort";
 import { workSlices } from "../../shared/lib/work-slices";
 import { getGraphLookups } from "../../core/graph/graph-lookups";
 import { isBlock, nodeType, type CurrentGraph } from "../../core/scope/graph-model";
@@ -14,44 +15,12 @@ export interface ReferenceGraph {
 export const referencePair = (source: number, target: number) => `${source}:${target}`;
 
 async function sortedDocuments(graph: CurrentGraph, visit: ReturnType<typeof workSlices>) {
-  let docs: GraphNode[] = [];
+  const docs: GraphNode[] = [];
   await visit(graph.nodes.length, (i) => {
     const node = graph.nodes[i];
     if (isBlock(node) && nodeType(node) === "d") docs.push(node);
   });
-  // Filter first so every run except the last has the same length.
-  const run = 2048;
-  const compare = (a: GraphNode, b: GraphNode) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  if (docs.length <= run) return docs.sort(compare);
-  await visit(
-    Math.ceil(docs.length / run),
-    (i) => {
-      const start = i * run;
-      const sorted = docs.slice(start, start + run).sort(compare);
-      for (let j = 0; j < sorted.length; j++) docs[start + j] = sorted[j];
-    },
-    1,
-  );
-  let scratch = new Array<GraphNode>(docs.length);
-  for (let width = run; width < docs.length; width *= 2) {
-    let left = 0,
-      right = 0,
-      middle = 0,
-      end = 0;
-    await visit(docs.length, (i) => {
-      if (i === end) {
-        left = i;
-        middle = right = Math.min(i + width, docs.length);
-        end = Math.min(i + 2 * width, docs.length);
-      }
-      scratch[i] =
-        right === end || (left < middle && compare(docs[left], docs[right]) <= 0)
-          ? docs[left++]
-          : docs[right++];
-    });
-    [docs, scratch] = [scratch, docs];
-  }
-  return docs;
+  return slicedSort(docs, (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0), visit);
 }
 
 /** Consume already scoped/projected references only. Grouping never imports

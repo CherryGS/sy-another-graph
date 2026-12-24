@@ -1,6 +1,8 @@
 import { message as msg, MessageError } from "../../../core/diagnostics/message";
 import type { SourceProgress } from "../../../core/diagnostics/progress";
 import { api } from "./api";
+import { workSlices } from "../../../shared/lib/work-slices";
+import { slicedSort } from "../../../shared/lib/sliced-sort";
 import { addDatabaseGraph } from "./database-source";
 import { emptyDocumentIds } from "./empty-documents";
 import {
@@ -180,15 +182,28 @@ function decodeReferenceWindow(window: ReferenceWindow): ReferenceRow[] {
   return rows;
 }
 
-export function normalizeGraph(
+export async function normalizeGraph(
   blocks: BlockRow[],
   references: ReferenceRow[],
-): Pick<GraphDataset, "nodes" | "edges" | "referenceCount" | "skippedReferences" | "warnings"> {
-  const emptyDocuments = emptyDocumentIds(blocks);
-  const nodes: GraphNode[] = blocks
-    .slice()
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((block, index) => ({
+  signal = new AbortController().signal,
+): Promise<
+  Pick<GraphDataset, "nodes" | "edges" | "referenceCount" | "skippedReferences" | "warnings">
+> {
+  const visit = workSlices(signal);
+  const emptyDocuments = await emptyDocumentIds(blocks, visit);
+  // SQL order usually matches display order. Keep the original row order for mention inputs.
+  const compare = (a: BlockRow, b: BlockRow) => a.id.localeCompare(b.id);
+  let ordered = true;
+  await visit(blocks.length, (i) => {
+    if (i && ordered && compare(blocks[i - 1], blocks[i]) > 0) ordered = false;
+  });
+  const sorted = ordered ? blocks : await slicedSort(blocks.slice(), compare, visit);
+  const nodes: GraphNode[] = [];
+  const byId = new Map<string, number>();
+  await visit(sorted.length, (index) => {
+    const block = sorted[index];
+    byId.set(block.id, index);
+    nodes.push({
       id: block.id,
       label: blockLabel(block),
       notebook: block.box,
@@ -202,12 +217,12 @@ export function normalizeGraph(
       parentId: block.parent_id || undefined,
       content: block.content,
       openBlockId: block.id,
-    }));
-  const byId = new Map<string, number>();
-  for (const node of nodes) byId.set(node.id, node.index);
+    });
+  });
   // Documents have their own root ID. Their parent document belongs to the
   // file tree, whereas non-document parent IDs come from SiYuan's block index.
-  for (const node of nodes) {
+  await visit(nodes.length, (i) => {
+    const node = nodes[i];
     if (node.blockType === "d") {
       const segments = node.path.split("/").filter(Boolean);
       const parentId = segments.length > 1 ? segments.at(-2) : undefined;
@@ -223,13 +238,14 @@ export function normalizeGraph(
     const document = documentIndex === undefined ? undefined : nodes[documentIndex];
     node.documentLabel =
       document?.blockType === "d" ? document.content || document.label : undefined;
-  }
-  assignHeadingContext(nodes, byId);
+  });
+  await assignHeadingContext(nodes, byId, visit);
   const edges: GraphEdge[] = [];
   let referenceCount = 0;
   let skippedReferences = 0;
   const issues = new ReadIssueCollector();
-  for (const reference of references) {
+  await visit(references.length, (i) => {
+    const reference = references[i];
     const source = byId.get(reference.source);
     const target = byId.get(reference.target);
     const weight = Math.max(1, Number(reference.weight) || 1);
@@ -272,7 +288,7 @@ export function normalizeGraph(
         },
         weight,
       );
-      continue;
+      return;
     }
     edges.push({
       source,
@@ -290,8 +306,9 @@ export function normalizeGraph(
         },
       ],
     });
-  }
-  for (const node of nodes) {
+  });
+  await visit(nodes.length, (i) => {
+    const node = nodes[i];
     const parent = node.parentId ? byId.get(node.parentId) : undefined;
     if (parent !== undefined && parent !== node.index)
       edges.push({
@@ -308,7 +325,7 @@ export function normalizeGraph(
           },
         ],
       });
-  }
+  });
   return { nodes, edges, referenceCount, skippedReferences, warnings: issues.finish() };
 }
 
@@ -318,12 +335,17 @@ function blockLabel(block: BlockRow): string {
   return text.length > 100 ? `${text.slice(0, 100)}…` : text;
 }
 
-function assignHeadingContext(nodes: GraphNode[], byId: Map<string, number>): void {
+async function assignHeadingContext(
+  nodes: GraphNode[],
+  byId: Map<string, number>,
+  visit: ReturnType<typeof workSlices>,
+) {
   // null marks an invalid cyclic ancestry; undefined is a valid path containing
   // no headings. Descendants reuse the complete already-resolved parent path.
   const headingPaths = new Map<string, string | undefined | null>();
-  for (const node of nodes) {
-    if (node.blockType === "d") continue;
+  await visit(nodes.length, (i) => {
+    const node = nodes[i];
+    if (node.blockType === "d") return;
     const trail: GraphNode[] = [];
     const visited = new Set<string>();
     let current: GraphNode | undefined = node;
@@ -352,7 +374,7 @@ function assignHeadingContext(nodes: GraphNode[], byId: Map<string, number>): vo
       member.heading = heading ?? undefined;
     }
     node.heading = heading ?? undefined;
-  }
+  });
 }
 
 export async function loadSiYuanGraph(
@@ -502,19 +524,16 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
         "text.actualReferencesRead": String(rawReferences),
       },
     });
-  const graph = normalizeGraph(blocks, [...referencePairs.values()]);
+  progress({ phase: "preparing" });
+  const graph = await normalizeGraph(blocks, [...referencePairs.values()], signal);
   const databaseGraph = hasDatabaseBlocks
     ? await addDatabaseGraph(graph, blocks, signal, progress)
     : { nodes: graph.nodes, edges: graph.edges, warnings: [] };
   signal.throwIfAborted();
-  return {
-    ...graph,
-    nodes: databaseGraph.nodes,
-    edges: databaseGraph.edges,
-    notebooks,
-    source: "siyuan",
-    loadedAt: new Date().toISOString(),
-    mentionBlocks: blocks.map((block) => ({
+  const mentionBlocks: NonNullable<GraphDataset["mentionBlocks"]> = [];
+  await workSlices(signal)(blocks.length, (i) => {
+    const block = blocks[i];
+    mentionBlocks.push({
       id: block.id,
       rootId: block.type && block.type !== "d" ? (block.root_id ?? block.id) : block.id,
       type: block.type || "d",
@@ -524,7 +543,16 @@ async function loadSnapshot(signal: AbortSignal, progress: Progress): Promise<Gr
         ["p", "h", "t"].includes(block.type ?? "") && typeof block.markdown === "string"
           ? block.markdown
           : null,
-    })),
+    });
+  });
+  return {
+    ...graph,
+    nodes: databaseGraph.nodes,
+    edges: databaseGraph.edges,
+    notebooks,
+    source: "siyuan",
+    loadedAt: new Date().toISOString(),
+    mentionBlocks,
     loadMs: performance.now() - started,
     warnings: [...issues.finish(), ...graph.warnings, ...databaseGraph.warnings],
   };
