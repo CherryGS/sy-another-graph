@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { pnpmInvocation } from "./pnpm.mjs";
 
 /** Preserve license texts and package attribution, without embedding local paths. */
 export function renderRuntimeNotices(report) {
@@ -59,10 +60,17 @@ export function renderRuntimeNotices(report) {
 export function collectRuntimeNotices(pluginDirectory) {
   const pnpm = process.env.npm_execpath;
   assert.ok(pnpm, "Run the packager through pnpm package or pnpm package:artifacts");
-  const output = execFileSync(
-    process.execPath,
-    [pnpm, "--dir", pluginDirectory, "licenses", "list", "--prod", "--json"],
-    { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 },
-  );
+  const { executable, parameters } = pnpmInvocation(pnpm, [
+    "--dir",
+    pluginDirectory,
+    "licenses",
+    "list",
+    "--prod",
+    "--json",
+  ]);
+  const output = execFileSync(executable, parameters, {
+    encoding: "utf8",
+    maxBuffer: 20 * 1024 * 1024,
+  });
   return renderRuntimeNotices(JSON.parse(output));
 }

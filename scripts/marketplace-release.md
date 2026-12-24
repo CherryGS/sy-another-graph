@@ -11,27 +11,41 @@
 pnpm publish:plugin
 ```
 
-选择要递增的版本段，例如当前为 `0.1.0` 时：
+选择发布方式。假设当前清单版本为 `0.1.0`，可选项如下。
 
-| 选择      | 新版本  | 用途           |
-| --------- | ------- | -------------- |
-| 1 / patch | `0.1.1` | 修复、小幅改进 |
-| 2 / minor | `0.2.0` | 新增功能       |
-| 3 / major | `1.0.0` | 不兼容改动     |
-| 0         | 取消    | 保持当前版本   |
+| 选择        | 新版本  | 用途                     |
+| ----------- | ------- | ------------------------ |
+| 1 / patch   | `0.1.1` | 修复、小幅改进           |
+| 2 / minor   | `0.2.0` | 新增功能                 |
+| 3 / major   | `1.0.0` | 不兼容改动               |
+| 4 / current | `0.1.0` | 版本号已提交，尚未打标签 |
+| 0           | 取消    | 保持当前版本             |
 
 首次使用需安装 GitHub CLI 并完成 `gh auth login`；如 Git 尚未使用该登录，
 可运行 `gh auth setup-git`。在默认分支上提交好待发布的改动后再运行脚本。
 发布前会检查工作区、origin 地址、推送权限、远端提交、Latest 版本和已有标签。
 
-脚本会同步修改 `apps/siyuan-plugin/package.json` 和
+选择递增版本时，脚本会同步修改 `apps/siyuan-plugin/package.json` 和
 `apps/siyuan-plugin/public/plugin.json`，执行 `pnpm check`，然后打包。
 更新说明默认取上次 Latest Release 之后的提交标题。终端展示完整说明、
 版本、目标仓库、分支、安装包位置和 SHA-256 后，再确认是否发布。
 
-确认后，脚本只提交两个版本文件，创建注释标签，原子推送分支和标签，
+确认后，递增模式只提交两个版本文件。两种模式都会创建注释标签，原子推送分支和标签，
 再创建带 `package.zip` 的正式 Latest Release。已有的本地提交也会随分支推送。
 最后核验 Release 状态、附件大小，以及 GitHub 提供的附件摘要。
+
+## 发布已经提交的版本
+
+如果本地部署时已将两个清单的版本号一起提交，用以下命令保留该版本号。
+
+```powershell
+pnpm publish:plugin --current --dry-run
+pnpm publish:plugin --current
+```
+
+正式执行时，脚本核对两个清单与当前提交，执行完整检查并按当前版本打包。
+确认后直接给检查通过的 HEAD 打标签，包含改动版本号之后的提交。脚本不会重写清单或创建新提交。
+检查期间 HEAD、暂存区或工作区发生变化会阻止发布。已有同名标签时请按下方恢复流程核对。
 
 ## 参数与预演
 
@@ -46,7 +60,7 @@ pnpm publish:plugin --bump patch --notes temp/release-notes.md
 pnpm publish:plugin --bump patch --notes temp/release-notes.md --yes
 ```
 
-支持 `--help`。非交互终端需要指定 `--bump`，并使用 `--dry-run` 或 `--yes`。
+支持 `--help`。非交互终端需要在 `--current` 和 `--bump` 中选择一个，并使用 `--dry-run` 或 `--yes`。
 当前仅支持稳定版本，不生成 prerelease。
 自定义说明草稿统一放在仓库根目录的 `temp/` 下，该目录已被 Git 忽略。
 

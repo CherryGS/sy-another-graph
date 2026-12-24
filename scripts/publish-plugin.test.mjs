@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { pnpmInvocation } from "./lib/pnpm.mjs";
 import {
   bumpVersion,
   commandRunner,
@@ -22,6 +23,19 @@ import {
 } from "./lib/publishing.mjs";
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
+
+test("pnpm accepts JS entry points and standalone executables without shell quoting", () => {
+  const args = ["--dir", "plugin with spaces", "check"];
+  for (const executable of ["C:/Program Files/pnpm/pnpm.exe", "/usr/local/bin/pnpm"]) {
+    assert.deepEqual(pnpmInvocation(executable, args), { executable, parameters: args });
+  }
+  for (const script of ["pnpm.cjs", "pnpm.mjs", "pnpm.js"]) {
+    assert.deepEqual(pnpmInvocation(script, args), {
+      executable: process.execPath,
+      parameters: [script, ...args],
+    });
+  }
+});
 
 function fixture(t, options = {}) {
   const temporaryRoot = realpathSync(tmpdir());
@@ -189,6 +203,102 @@ test("dry-run previews the requested version without Git or file mutations", asy
   assert.equal(json(f.packagePath).version, "0.1.0");
   assert.equal(f.git("status", "--porcelain"), "");
   assert.equal(existsSync(join(f.root, ".git/plugin-releases")), false);
+});
+
+function committedVersion(t, options = {}) {
+  const f = fixture(t, options);
+  for (const file of planRelease(f.root, "patch").files) writeFileSync(file.absolute, file.after);
+  f.git("commit", "-am", "chore: prepare local version");
+  // The release includes subsequent commits even when the version files did not change.
+  writeFileSync(join(f.root, "source.txt"), "verified changes\n");
+  f.git("commit", "-am", "fix: finish graph changes");
+  const head = f.git("rev-parse", "HEAD");
+  const publish = (confirm = async () => true) =>
+    publishPlugin(planRelease(f.root, "current"), {
+      run: f.run,
+      confirm,
+      log: (message) => f.messages.push(message),
+    });
+  return { ...f, head, publish };
+}
+
+test("--current previews the manifest version and rejects conflicting flags", async (t) => {
+  const f = committedVersion(t);
+  const output = [];
+  t.mock.method(console, "log", (message) => output.push(message));
+  await runPublishCli(f.root, ["--current", "--dry-run"]);
+  assert.match(output.join("\n"), /标签：v0\.1\.1/);
+  assert.doesNotMatch(output.join("\n"), /0\.1\.2|同步两个版本文件/);
+  await assert.rejects(
+    runPublishCli(f.root, ["--current", "--bump", "patch", "--dry-run"]),
+    /不能同时/,
+  );
+  await assert.rejects(runPublishCli(f.root, ["--bump", "current", "--dry-run"]), /仅支持/);
+  assert.equal(f.git("status", "--porcelain"), "");
+  assert.equal(existsSync(join(f.root, ".git/plugin-releases")), false);
+});
+
+test("current mode tags and pushes the checked HEAD with no commit or version rewrite", async (t) => {
+  const f = committedVersion(t, { crlf: true, failCommit: true });
+  const result = await f.publish(async (preview) => {
+    assert.equal(preview.tag, "v0.1.1");
+    assert.match(preview.notes, /finish graph changes/);
+    assert.equal(f.git("status", "--porcelain"), "");
+    assert.equal(f.git("tag", "--list", preview.tag), "");
+    return true;
+  });
+  assert.equal(result.version, "0.1.1");
+  assert.equal(f.git("rev-parse", "HEAD"), f.head);
+  assert.equal(f.git("--git-dir", f.remote, "rev-parse", "master"), f.head);
+  assert.equal(f.git("--git-dir", f.remote, "rev-parse", "v0.1.1^{}"), f.head);
+  assert.equal(
+    f.commands.some(
+      ([program, cmd]) => program === "git" && ["add", "commit", "restore"].includes(cmd),
+    ),
+    false,
+  );
+  assert.ok(f.commands.some(([program, cmd]) => program === "pnpm" && cmd === "check"));
+  assert.ok(
+    f.commands.some(
+      ([program, cmd, arg]) => program === "git" && cmd === "push" && arg === "--atomic",
+    ),
+  );
+});
+
+test("current mode refuses a previously tagged version", async (t) => {
+  const f = fixture(t);
+  await assert.rejects(
+    publishPlugin(planRelease(f.root, "current"), { run: f.run }),
+    /标签 v0.1.0 已存在/,
+  );
+  assert.equal(
+    f.commands.some(([program]) => program === "pnpm"),
+    false,
+  );
+});
+
+test("current mode preserves user edits on cancellation and rejects changes after checks", async (t) => {
+  const f = committedVersion(t);
+  assert.deepEqual(await f.publish(async () => false), { cancelled: true });
+  assert.equal(f.git("tag", "--list", "v0.1.1"), "");
+  await assert.rejects(
+    f.publish(async () => {
+      writeFileSync(join(f.root, "source.txt"), "concurrent edit\n");
+      return true;
+    }),
+    /额外改动/,
+  );
+  assert.equal(readFileSync(join(f.root, "source.txt"), "utf8"), "concurrent edit\n");
+  assert.equal(f.git("rev-parse", "HEAD"), f.head);
+  assert.equal(f.git("tag", "--list", "v0.1.1"), "");
+  assert.equal(f.git("--git-dir", f.remote, "rev-parse", "master"), f.remoteHead);
+});
+
+test("current mode reports recovery information after tagging without an extra commit", async (t) => {
+  const f = committedVersion(t, { failUpload: true });
+  await assert.rejects(f.publish(), /标签 v0.1.1 已保留[\s\S]*恢复资料/);
+  assert.equal(f.git("rev-parse", "v0.1.1^{}"), f.head);
+  assert.equal(f.git("status", "--porcelain"), "");
 });
 
 test("a confirmed release commits only versions and atomically pushes its tested revision", async (t) => {

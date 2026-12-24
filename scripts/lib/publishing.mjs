@@ -14,6 +14,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { validateMarketplaceManifest } from "./marketplace.mjs";
+import { pnpmInvocation } from "./pnpm.mjs";
 
 const versionFiles = ["apps/siyuan-plugin/package.json", "apps/siyuan-plugin/public/plugin.json"];
 const kinds = ["patch", "minor", "major"];
@@ -65,8 +66,13 @@ export function planRelease(root, kind) {
   });
   const [pkg, manifest] = files.map((file) => file.json);
   validateMarketplaceManifest(manifest, pkg);
-  const version = bumpVersion(manifest.version, kind);
+  const useCurrent = kind === "current";
+  const version = useCurrent ? manifest.version : bumpVersion(manifest.version, kind);
   for (const file of files) {
+    if (useCurrent) {
+      file.after = file.before;
+      continue;
+    }
     const pattern = /^(\s*"version"\s*:\s*")[^"]*(")/gm;
     assert.equal(
       [...file.before.matchAll(pattern)].length,
@@ -82,6 +88,7 @@ export function planRelease(root, kind) {
   return {
     root,
     files,
+    useCurrent,
     version,
     currentVersion: manifest.version,
     tag: `v${version}`,
@@ -92,6 +99,12 @@ export function planRelease(root, kind) {
   };
 }
 
+function describeVersion(plan) {
+  return plan.useCurrent
+    ? `使用已提交版本 ${plan.version}，不创建版本提交`
+    : `${plan.currentVersion} → ${plan.version}`;
+}
+
 /** Argument arrays avoid shell interpolation, including Windows pnpm.cmd quoting. */
 export function commandRunner(root, pnpm = process.env.npm_execpath) {
   return (command, args, { capture = false } = {}) => {
@@ -99,8 +112,7 @@ export function commandRunner(root, pnpm = process.env.npm_execpath) {
       parameters = args;
     if (command === "pnpm") {
       assert.ok(pnpm, "请通过 pnpm publish:plugin 启动发布脚本");
-      executable = process.execPath;
-      parameters = [pnpm, ...args];
+      ({ executable, parameters } = pnpmInvocation(pnpm, args));
     }
     const result = spawnSync(executable, parameters, {
       cwd: root,
@@ -141,6 +153,14 @@ function preflight(plan, run) {
   const git = (...args) => run("git", args, { capture: true });
   assert.equal(git("status", "--porcelain"), "", "请先提交工作区改动，再发布新版本");
   git("ls-files", "--error-unmatch", "--", ...versionFiles);
+  if (plan.useCurrent) {
+    for (const file of plan.files)
+      assert.deepEqual(
+        JSON.parse(git("show", `HEAD:${file.path}`)),
+        file.json,
+        `当前提交与版本文件不一致：${file.path}`,
+      );
+  }
   const branch = git("symbolic-ref", "--quiet", "--short", "HEAD");
   for (const args of [
     ["remote", "get-url", "--all", "origin"],
@@ -199,11 +219,12 @@ function assertPrepared(plan, context, run) {
   );
   const changed = run("git", ["status", "--porcelain"], { capture: true })
     .split("\n")
+    .filter(Boolean)
     .map((line) => line.trim())
     .sort();
   assert.deepEqual(
     changed,
-    versionFiles.map((path) => `M ${path}`).sort(),
+    plan.useCurrent ? [] : versionFiles.map((path) => `M ${path}`).sort(),
     "检查期间存在额外改动，请重新准备发布",
   );
   for (const file of plan.files)
@@ -250,6 +271,7 @@ export async function publishPlugin(
   const git = (...args) => run("git", args, { capture: true });
   let committed = false,
     staged = false,
+    tagged = false,
     recovery;
   try {
     for (const file of plan.files)
@@ -258,7 +280,7 @@ export async function publishPlugin(
         file.before,
         `准备期间版本文件发生变化：${file.path}`,
       );
-    for (const file of plan.files) writeFileSync(file.absolute, file.after);
+    if (!plan.useCurrent) for (const file of plan.files) writeFileSync(file.absolute, file.after);
     run("pnpm", ["check"]);
     run("pnpm", ["package:artifacts", "--tag", plan.tag]);
     assertPrepared(plan, context, run);
@@ -273,10 +295,10 @@ export async function publishPlugin(
     copyFileSync(archive, asset);
     writeFileSync(notesPath, notes);
     log(
-      `\n准备完成：${plan.currentVersion} → ${plan.version}\n仓库：${plan.repository}\n分支：${context.branch}（本地领先 ${context.ahead} 个提交）\n标签：${plan.tag}\n安装包：${asset}\n大小：${bytes.length} 字节\nSHA-256：${sha256}\n\n${notes}`,
+      `\n准备完成：${describeVersion(plan)}\n仓库：${plan.repository}\n分支：${context.branch}（本地领先 ${context.ahead} 个提交）\n标签：${plan.tag}\n安装包：${asset}\n大小：${bytes.length} 字节\nSHA-256：${sha256}\n\n${notes}`,
     );
     if (!(await confirm({ ...plan, asset, notesPath, sha256, notes, branch: context.branch }))) {
-      log("已取消发布，恢复脚本写入的版本内容，保留外部改动。准备的安装包和说明仍保留供查看。");
+      log("已取消发布。准备的安装包和说明仍保留供查看。");
       return { cancelled: true };
     }
     assertPrepared(plan, context, run);
@@ -286,29 +308,33 @@ export async function publishPlugin(
       "待上传的安装包发生变化",
     );
     assert.equal(readFileSync(notesPath, "utf8"), notes, "更新说明发生变化，请重新准备发布");
-    run("git", ["add", "--", ...versionFiles]);
-    staged = true;
-    run("git", ["commit", "-m", `🔧 chore(release): ${plan.tag}`]);
-    committed = true;
-    const releaseHead = git("rev-parse", "HEAD");
-    assert.equal(
-      git("rev-parse", `${releaseHead}^`),
-      context.head,
-      "版本提交的父提交发生变化，停止推送",
-    );
-    assert.deepEqual(
-      git("diff-tree", "--no-commit-id", "--name-only", "-r", releaseHead).split("\n").sort(),
-      [...versionFiles].sort(),
-      "版本提交包含了额外文件，停止推送",
-    );
-    assert.equal(git("status", "--porcelain"), "", "版本提交后工作区仍有改动，停止推送");
-    for (const file of plan.files)
+    let releaseHead = context.head;
+    if (!plan.useCurrent) {
+      run("git", ["add", "--", ...versionFiles]);
+      staged = true;
+      run("git", ["commit", "-m", `🔧 chore(release): ${plan.tag}`]);
+      committed = true;
+      releaseHead = git("rev-parse", "HEAD");
       assert.equal(
-        readFileSync(file.absolute, "utf8"),
-        file.after,
-        "提交钩子修改了版本文件，停止推送",
+        git("rev-parse", `${releaseHead}^`),
+        context.head,
+        "版本提交的父提交发生变化，停止推送",
       );
+      assert.deepEqual(
+        git("diff-tree", "--no-commit-id", "--name-only", "-r", releaseHead).split("\n").sort(),
+        [...versionFiles].sort(),
+        "版本提交包含了额外文件，停止推送",
+      );
+      assert.equal(git("status", "--porcelain"), "", "版本提交后工作区仍有改动，停止推送");
+      for (const file of plan.files)
+        assert.equal(
+          readFileSync(file.absolute, "utf8"),
+          file.after,
+          "提交钩子修改了版本文件，停止推送",
+        );
+    }
     run("git", ["tag", "-a", plan.tag, releaseHead, "-m", `${plan.name} ${plan.version}`]);
+    tagged = true;
     run("git", [
       "push",
       "--atomic",
@@ -345,12 +371,13 @@ export async function publishPlugin(
     log(`发布成功：${published.html_url}`);
     return { version: plan.version, url: published.html_url, sha256, recovery };
   } catch (error) {
-    if (committed || git("rev-parse", "HEAD") !== context.head) {
-      error.message += `\n版本提交已保留。请先检查标签和 GitHub Release，不要直接再次递增版本。\n恢复资料：${recovery || "尚未生成"}\n处理步骤：scripts/marketplace-release.md`;
+    if (tagged || committed || (!plan.useCurrent && git("rev-parse", "HEAD") !== context.head)) {
+      const state = plan.useCurrent ? `标签 ${plan.tag} 已保留` : "版本提交已保留";
+      error.message += `\n${state}。请先检查标签和 GitHub Release，不要直接再次递增版本。\n恢复资料：${recovery || "尚未生成"}\n处理步骤：scripts/marketplace-release.md`;
     }
     throw error;
   } finally {
-    if (!committed && git("rev-parse", "HEAD") === context.head) {
+    if (!plan.useCurrent && !committed && git("rev-parse", "HEAD") === context.head) {
       for (const file of plan.files) {
         if (
           staged &&
@@ -386,6 +413,7 @@ export async function runPublishCli(root, args) {
     args,
     options: {
       bump: { type: "string" },
+      current: { type: "boolean" },
       notes: { type: "string" },
       "dry-run": { type: "boolean" },
       yes: { type: "boolean", short: "y" },
@@ -394,28 +422,31 @@ export async function runPublishCli(root, args) {
   });
   if (values.help) {
     console.log(
-      "用法：pnpm publish:plugin [--bump patch|minor|major] [--notes 文件] [--dry-run] [--yes]\n默认交互选择版本；检查打包后确认，再提交、推送并创建 Latest Release。\n--dry-run 仅预览，不修改文件或访问远端。--yes 跳过最后的发布确认。",
+      "用法：pnpm publish:plugin [--current | --bump patch|minor|major] [--notes 文件] [--dry-run] [--yes]\n--current 使用当前提交中的版本，跳过版本递增和版本提交。\n默认交互选择版本，检查打包并确认后推送分支和标签，创建 Latest Release。\n--dry-run 仅预览，不修改文件或访问远端。--yes 跳过最后的发布确认。",
     );
     return;
   }
-  let kind = values.bump;
+  assert.ok(!values.current || values.bump === undefined, "--current 和 --bump 不能同时使用");
+  if (values.bump !== undefined)
+    assert.ok(kinds.includes(values.bump), "--bump 仅支持 patch、minor 或 major");
+  let kind = values.current ? "current" : values.bump;
   if (!kind) {
     assert.ok(
       process.stdin.isTTY,
-      "非交互终端请指定 --bump patch|minor|major，并使用 --dry-run 或 --yes",
+      "非交互终端请指定 --current 或 --bump patch|minor|major，并使用 --dry-run 或 --yes",
     );
     const current = JSON.parse(readFileSync(join(root, versionFiles[0]), "utf8")).version;
     console.log(
-      `当前版本：${current}\n1. 补丁版本 → ${bumpVersion(current, "patch")}（修复、小幅改进）\n2. 次版本   → ${bumpVersion(current, "minor")}（新增功能）\n3. 主版本   → ${bumpVersion(current, "major")}（不兼容改动）\n0. 取消`,
+      `当前版本：${current}\n1. 补丁版本 → ${bumpVersion(current, "patch")}（修复、小幅改进）\n2. 次版本   → ${bumpVersion(current, "minor")}（新增功能）\n3. 主版本   → ${bumpVersion(current, "major")}（不兼容改动）\n4. 使用已提交版本 ${current}（不递增）\n0. 取消`,
     );
-    const choice = (await question("选择升级类型 [1]：")).trim() || "1";
+    const choice = (await question("选择发布版本 [1]：")).trim() || "1";
     if (choice === "0") return;
-    kind = { 1: "patch", 2: "minor", 3: "major" }[choice] || choice;
+    kind = { 1: "patch", 2: "minor", 3: "major", 4: "current" }[choice] || choice;
   }
   const plan = planRelease(root, kind);
   if (values["dry-run"]) {
     console.log(
-      `预演：${plan.currentVersion} → ${plan.version}\n仓库：${plan.repository}\n标签：${plan.tag}\n同步两个版本文件 → pnpm check → 打包 package.zip → 审阅更新说明 → 版本提交 → 原子推送分支和标签 → GitHub Latest Release\n未修改文件或访问远端。正式发布时会检查工作区、分支、登录权限和远端版本。`,
+      `预演：${describeVersion(plan)}\n仓库：${plan.repository}\n标签：${plan.tag}\n${plan.useCurrent ? "核对当前提交" : "同步两个版本文件"} → pnpm check → 打包 package.zip → 审阅更新说明 → ${plan.useCurrent ? "标记当前提交" : "版本提交"} → 原子推送分支和标签 → GitHub Latest Release\n未修改文件或访问远端。正式发布时会检查工作区、分支、登录权限和远端版本。`,
     );
     return;
   }

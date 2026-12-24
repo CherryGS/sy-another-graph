@@ -10,20 +10,20 @@ wasm-pack, and the wasm-bindgen helper matching `Cargo.lock`. WASM builds use
 
 Run commands from the repository root:
 
-| Command                             | Result                                                                                                    |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `pnpm install --frozen-lockfile`    | Install locked dependencies and apply the tracked dependency patches.                                     |
-| `pnpm check`                        | Validate dependencies, deployment guards, Rust, WASM, TypeScript, tests, and built artifacts.             |
-| `pnpm build:artifacts`              | Build the plugin into `apps/siyuan-plugin/dist/`.                                                         |
-| `pnpm package`                      | Build, validate, and create `apps/siyuan-plugin/dist/package.zip` for the marketplace.                    |
-| `pnpm deploy:test <workspace>`      | Install built artifacts into an explicitly selected workspace.                                            |
-| `pnpm build` / `pnpm release`       | Build, validate, and install into the configured personal workspace `E:/Data/Siyuan`.                     |
-| `pnpm publish:plugin`               | Select a patch/minor/major version, validate and package it, then confirm its GitHub Release publication. |
-| `pnpm test:publish`                 | Verify release preparation, cancellation, and failure handling in temporary local Git repositories.       |
-| `pnpm deploy:release`               | Validate and install existing artifacts into the personal workspace.                                      |
-| `pnpm dev` / `pnpm dev:ui`          | Watch the host adapter / React workbench in separate terminals.                                           |
-| `pnpm format` / `pnpm format:check` | Format or check TypeScript, styles, documentation and Rust.                                               |
-| `pnpm check:boundaries`             | Check layer imports and Worker environment isolation.                                                     |
+| Command                             | Result                                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `pnpm install --frozen-lockfile`    | Install locked dependencies and apply the tracked dependency patches.                                        |
+| `pnpm check`                        | Validate dependencies, deployment guards, Rust, WASM, TypeScript, tests, and built artifacts.                |
+| `pnpm build:artifacts`              | Build the plugin into `apps/siyuan-plugin/dist/`.                                                            |
+| `pnpm package`                      | Build, validate, and create `apps/siyuan-plugin/dist/package.zip` for the marketplace.                       |
+| `pnpm deploy:test <workspace>`      | Install built artifacts into an explicitly selected workspace.                                               |
+| `pnpm build` / `pnpm release`       | Build, validate, and install into the configured personal workspace `E:/Data/Siyuan`.                        |
+| `pnpm publish:plugin`               | Select a version bump or use `--current` to publish the committed version after validation and confirmation. |
+| `pnpm test:publish`                 | Verify release preparation, cancellation, and failure handling in temporary local Git repositories.          |
+| `pnpm deploy:release`               | Validate and install existing artifacts into the personal workspace.                                         |
+| `pnpm dev` / `pnpm dev:ui`          | Watch the host adapter / React workbench in separate terminals.                                              |
+| `pnpm format` / `pnpm format:check` | Format or check TypeScript, styles, documentation and Rust.                                                  |
+| `pnpm check:boundaries`             | Check layer imports and Worker environment isolation.                                                        |
 
 Checks, artifact-only builds, and watchers do not deploy. Deployment replaces
 managed plugin files while preserving unrelated files, and rejects linked
