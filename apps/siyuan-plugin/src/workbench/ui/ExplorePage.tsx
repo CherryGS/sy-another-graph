@@ -229,7 +229,7 @@ export function ExplorePage({ active }: { active: boolean }) {
               spotlightIds={discoveryLabels}
               evidenceEdges={state.discovery.spotlight?.edges}
               searchOrigins={state.searchOrigins}
-              active={active}
+              active={active && !state.projecting}
               colorBy={state.colorBy}
               settings={state.graphSettings}
               onSelect={state.setSelectedId}
@@ -262,9 +262,9 @@ export function ExplorePage({ active }: { active: boolean }) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={state.retryEngine ?? (() => void state.load())}
+                  onClick={state.retryGraph ?? (() => void state.load())}
                 >
-                  {state.retryEngine ? t("text.retryGraph") : t("text.refreshData")}
+                  {state.retryGraph ? t("text.retryGraph") : t("text.refreshData")}
                 </Button>
               </AlertDescription>
             </Alert>

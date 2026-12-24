@@ -19,6 +19,7 @@ export interface LoadedGraphEngine {
 export function useGraphEngine(
   graph: CurrentGraph | null,
   reportError: (message: Failure) => void,
+  awaitingProjection = false,
 ) {
   useLocale();
   const { createEngine } = useWorkbenchServices();
@@ -35,15 +36,14 @@ export function useGraphEngine(
     idle?: () => boolean;
     failure?: Failure;
   }>({ input });
-  if (binding.graph !== graph) {
-    // Never carry a pending query or recovery across revisions. A label, evidence
-    // or weight change can reuse an idle CSR while exposing the new graph.
+  if (binding.graph !== graph || (!graph && topology && !awaitingProjection)) {
+    // Keep only idle topology while a projection is pending. A null graph
+    // hides the engine from consumers until the new mapping has been checked.
     const reusable =
-      graph &&
       topology &&
       state.input === input &&
       state.idle?.() &&
-      matchesNumericTopology(graph, topology);
+      (graph ? matchesNumericTopology(graph, topology) : awaitingProjection);
     setBinding({ graph, topology: reusable ? topology : graph && numericTopology(graph) });
   }
   if (state.input !== input) setState({ input });

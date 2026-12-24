@@ -10,85 +10,97 @@ import { useWorkbenchState } from "./use-workbench-state";
 
 afterEach(cleanup);
 
-it("keeps projection, explanation, discovery and renderer inputs on a metadata-only refresh", async () => {
-  const original: GraphDataset = {
-    source: "siyuan",
-    loadedAt: "first",
-    loadMs: 10,
-    referenceCount: 1,
-    skippedReferences: 0,
-    warnings: [],
-    nodes: ["a", "b"].map((id, index) => ({
-      id,
-      index,
-      label: id,
-      blockType: "d",
-      entity: "block",
-      path: "/" + id + ".sy",
-      notebook: "book",
-    })),
-    edges: [
-      {
-        source: 0,
-        target: 1,
-        kind: "reference",
-        weight: 1,
-        provenance: [{ sourceId: "a", targetId: "b", kind: "reference", weight: 1 }],
-      },
-    ],
-    notebooks: [{ id: "book", name: "Test" }],
-    mentionBlocks: [],
-  };
-  const updated = structuredClone(original);
-  updated.nodes[0].label = "New title";
-  const reader = vi
-    .fn()
-    .mockResolvedValueOnce(original)
-    .mockResolvedValueOnce({ ...structuredClone(original), loadedAt: "second", loadMs: 25 })
-    .mockResolvedValueOnce(updated);
-  const workspace = new SourceStore(reader, { delay: vi.fn(), cancel: vi.fn() });
-  const engine = {
-    load: vi.fn().mockResolvedValue({}),
-    dispose: vi.fn(),
-    neighborhood: vi.fn(),
-    shortestPath: vi.fn(),
-    distances: vi.fn(),
-  };
-  const services = {
-    workspace,
-    createEngine: () => engine,
-    connectSource: () => () => {},
-    Renderer: () => null,
-    exportGraph: vi.fn(),
-  };
-  const hook = renderHook(useWorkbenchState, {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <WorkbenchServicesProvider services={services}>{children}</WorkbenchServicesProvider>
-    ),
-  });
-  await waitFor(() => expect(hook.result.current.view.nodes).toHaveLength(2));
-  act(() => hook.result.current.discovery.setOpen(true));
-  await waitFor(() => expect(hook.result.current.discovery.index).toBeDefined());
-  const before = hook.result.current;
-  await act(async () => {
-    await workspace.refresh();
-  });
-  const after = hook.result.current;
-  expect(after.data?.loadedAt).toBe("second");
-  expect(after.currentGraph).toBe(before.currentGraph);
-  expect(after.view).toBe(before.view);
-  expect(after.discovery.index).toBe(before.discovery.index);
-  expect(after.data?.notebooks).toBe(original.notebooks);
-  expect(
-    explainNode(after.facts!, after.currentGraph!, after.view, after.backgroundIds, "a").steps.at(
-      -1,
-    )?.message.code,
-  ).toBe("graph.traceVisible");
-  await act(async () => {
-    await workspace.refresh();
-  });
-  expect(hook.result.current.view.nodes[0].label).toBe("New title");
-  expect(hook.result.current.currentGraph).not.toBe(before.currentGraph);
-  expect(engine.load).toHaveBeenCalledOnce();
-  expect(reader).toHaveBeenCalledTimes(3);
-});
+it.each([2, 8500])(
+  "keeps projection, explanation, discovery and renderer inputs on a metadata-only refresh with %i nodes",
+  async (count) => {
+    const original: GraphDataset = {
+      source: "siyuan",
+      loadedAt: "first",
+      loadMs: 10,
+      referenceCount: 1,
+      skippedReferences: 0,
+      warnings: [],
+      nodes: Array.from({ length: count }, (_, i) =>
+        i === 0 ? "a" : i === 1 ? "b" : String(i),
+      ).map((id, index) => ({
+        id,
+        index,
+        label: id,
+        blockType: "d",
+        entity: "block",
+        path: "/" + id + ".sy",
+        notebook: "book",
+      })),
+      edges: [
+        {
+          source: 0,
+          target: 1,
+          kind: "reference",
+          weight: 1,
+          provenance: [{ sourceId: "a", targetId: "b", kind: "reference", weight: 1 }],
+        },
+      ],
+      notebooks: [{ id: "book", name: "Test" }],
+      mentionBlocks: [],
+    };
+    const updated = structuredClone(original);
+    updated.nodes[0].label = "New title";
+    const reader = vi
+      .fn()
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce({ ...structuredClone(original), loadedAt: "second", loadMs: 25 })
+      .mockResolvedValueOnce(updated);
+    const workspace = new SourceStore(reader, { delay: vi.fn(), cancel: vi.fn() });
+    const engine = {
+      load: vi.fn().mockResolvedValue({}),
+      dispose: vi.fn(),
+      neighborhood: vi.fn().mockResolvedValue({ indices: Uint32Array.of(0), truncated: false }),
+      shortestPath: vi.fn(),
+      distances: vi.fn(),
+    };
+    const services = {
+      workspace,
+      createEngine: () => engine,
+      connectSource: () => () => {},
+      Renderer: () => null,
+      exportGraph: vi.fn(),
+    };
+    const hook = renderHook(useWorkbenchState, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <WorkbenchServicesProvider services={services}>{children}</WorkbenchServicesProvider>
+      ),
+    });
+    await waitFor(() => expect(hook.result.current.view.nodes).toHaveLength(count));
+    act(() => hook.result.current.discovery.setOpen(true));
+    await waitFor(() => expect(hook.result.current.discovery.index).toBeDefined());
+    const before = hook.result.current;
+    await act(async () => {
+      await workspace.refresh();
+    });
+    const after = hook.result.current;
+    expect(after.data?.loadedAt).toBe("second");
+    expect(after.currentGraph).toBe(before.currentGraph);
+    expect(after.view).toBe(before.view);
+    expect(after.discovery.index).toBe(before.discovery.index);
+    expect(after.data?.notebooks).toBe(original.notebooks);
+    expect(
+      explainNode(after.facts!, after.currentGraph!, after.view, after.backgroundIds, "a").steps.at(
+        -1,
+      )?.message.code,
+    ).toBe("graph.traceVisible");
+    await act(async () => {
+      hook.result.current.discovery.setOpen(false);
+      hook.result.current.addChosen("a");
+    });
+    await act(async () => {
+      await workspace.refresh();
+    });
+    await waitFor(() => expect(hook.result.current.view.nodes[0]?.label).toBe("New title"));
+    expect(hook.result.current.projecting).toBe(false);
+    expect(hook.result.current.chosenIds).toEqual(["a"]);
+    expect(engine.dispose).not.toHaveBeenCalled();
+    expect(hook.result.current.currentGraph).not.toBe(before.currentGraph);
+    expect(engine.load).toHaveBeenCalledOnce();
+    expect(reader).toHaveBeenCalledTimes(3);
+  },
+);

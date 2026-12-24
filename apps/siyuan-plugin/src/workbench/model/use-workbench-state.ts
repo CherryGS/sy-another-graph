@@ -19,9 +19,8 @@ import {
 import { useWorkbenchServices } from "./services";
 import { sourceProgress } from "../presentation/source-progress";
 import { type GraphEdge } from "../../core/graph/types";
-import { DEFAULT_FILTERS } from "../../modules/presets/filters";
+import { useProjection } from "./use-projection";
 import {
-  projectGraph,
   resolveOpenBlock,
   createViewProjector,
   type CurrentGraph,
@@ -181,71 +180,46 @@ export function useWorkbenchState() {
     () => contentExclusionRules(excludeIds, exclusionRules),
     [excludeIds, exclusionRules],
   );
+  const projectionRules = useMemo(
+    () => ({
+      notebook,
+      references,
+      hierarchy,
+      excludeIds: [],
+      hiddenTypes,
+      documentsOnly,
+      databases,
+      scopeId,
+      includeChildDocuments,
+    }),
+    [
+      notebook,
+      references,
+      hierarchy,
+      hiddenTypes,
+      documentsOnly,
+      databases,
+      scopeId,
+      includeChildDocuments,
+    ],
+  );
   const exclusionContext = useMemo(
     () => ({
       pipeline: filters.exclusionPipeline,
-      projection: {
-        notebook,
-        references,
-        hierarchy,
-        excludeIds: [],
-        hiddenTypes,
-        documentsOnly,
-        databases,
-        scopeId,
-        includeChildDocuments,
-      },
+      projection: projectionRules,
       searchIds: searchIds ? [...searchIds] : undefined,
     }),
-    [
-      filters.exclusionPipeline,
-      notebook,
-      references,
-      hierarchy,
-      hiddenTypes,
-      documentsOnly,
-      databases,
-      scopeId,
-      includeChildDocuments,
-      searchIds,
-    ],
+    [filters.exclusionPipeline, projectionRules, searchIds],
   );
   const contentExclusions = useContentExclusions(facts, contentRules, 0, exclusionContext);
-  const baseGraph = useMemo(
-    () =>
-      facts && contentExclusions.excludedIds
-        ? projectGraph(
-            facts,
-            {
-              ...DEFAULT_FILTERS,
-              notebook,
-              references,
-              hierarchy,
-              excludeIds: [],
-              hiddenTypes,
-              documentsOnly,
-              databases,
-              scopeId,
-              includeChildDocuments,
-            },
-            searchIds,
-            contentExclusions.excludedIds,
-          )
-        : null,
-    [
-      facts,
-      notebook,
-      references,
-      hierarchy,
-      contentExclusions.excludedIds,
-      hiddenTypes,
-      documentsOnly,
-      databases,
-      scopeId,
-      includeChildDocuments,
-      searchIds,
-    ],
+  const projection = useProjection(
+    facts,
+    projectionRules,
+    searchIds,
+    contentExclusions.excludedIds,
   );
+  const { graph: baseGraph, pending: projecting } = projection;
+  const projectionError = projection.error === undefined ? "" : userMessage(projection.error);
   const searchOrigins = useMemo(
     () => (baseGraph && matchedIds ? buildSearchOrigins(baseGraph, matchedIds) : undefined),
     [baseGraph, matchedIds],
@@ -280,7 +254,7 @@ export function useWorkbenchState() {
     loading: engineLoading,
     error: engineError,
     retry: retryEngine,
-  } = useGraphEngine(currentGraph, setToast);
+  } = useGraphEngine(currentGraph, setToast, projecting);
   const layeredLayout = useLayeredLayout(
     currentGraph,
     loaded,
@@ -439,7 +413,7 @@ export function useWorkbenchState() {
       setToast(msg("contentExclusions.unavailable"));
       return;
     }
-    if (source.refreshing) {
+    if (source.refreshing || projecting) {
       setToast(msg("text.sourceDataIsUpdatingWaitBeforeFindingA"));
       return;
     }
@@ -504,7 +478,7 @@ export function useWorkbenchState() {
   const graphExport = useGraphExport(
     data,
     view,
-    source.refreshing || !contentExclusions.excludedIds,
+    source.refreshing || !contentExclusions.excludedIds || !baseGraph,
     mentionsPending,
     setToast,
   );
@@ -536,10 +510,20 @@ export function useWorkbenchState() {
     sourceLookups,
     backgroundIds,
     currentLookups,
+    projecting,
     loading:
-      loading || (contentExclusions.pending ? userMessage(msg("contentExclusions.pending")) : ""),
-    error: error || contentExclusions.error || engineError,
-    retryEngine: !error && !contentExclusions.error && engineError ? retryEngine : undefined,
+      loading ||
+      (projecting ? sourceProgress({ phase: "preparing" }) : "") ||
+      (contentExclusions.pending ? userMessage(msg("contentExclusions.pending")) : ""),
+    error: error || contentExclusions.error || projectionError || engineError,
+    retryGraph:
+      error || contentExclusions.error
+        ? undefined
+        : projectionError
+          ? projection.retry
+          : engineError
+            ? retryEngine
+            : undefined,
     toast: toast ? userMessage(toast) : "",
     setToast,
     load,
@@ -592,6 +576,7 @@ export function useWorkbenchState() {
     fit: () => setFitRequest((value) => value + 1),
     busy:
       source.refreshing ||
+      projecting ||
       contentExclusions.pending ||
       busy ||
       (chosenIds.length > 0 && engineLoading) ||

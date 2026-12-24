@@ -22,13 +22,26 @@ export interface CurrentGraph extends GraphView {
   excludedIds: Set<string>;
 }
 
-function sourceParents(data: GraphLike, byIndex: ReadonlyMap<number, GraphNode>) {
+const CHECKPOINT_INTERVAL = 256;
+
+// The Worker consumes all batches immediately. The workbench can yield between
+// them without exposing partially built indexes or graph facts.
+function finish<T>(steps: Generator<void, T>): T {
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+function* sourceParents(data: GraphLike, byIndex: ReadonlyMap<number, GraphNode>) {
+  let work = 0;
   const parents = new Map<string, string>();
   for (const node of data.nodes) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     if (isBlock(node) && node.parentId && node.parentId !== node.id)
       parents.set(node.id, node.parentId);
   }
   for (const edge of data.edges) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     if (edge.kind !== "hierarchy") continue;
     const source = byIndex.get(edge.source);
     const target = byIndex.get(edge.target);
@@ -36,6 +49,7 @@ function sourceParents(data: GraphLike, byIndex: ReadonlyMap<number, GraphNode>)
       parents.set(target.id, source.id);
   }
   for (const node of data.nodes) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     if (isBlock(node) && !parents.has(node.id) && node.rootId && node.rootId !== node.id)
       parents.set(node.id, node.rootId);
   }
@@ -54,6 +68,11 @@ const containmentCache = new WeakMap<
 >();
 
 function containmentIndex(data: GraphLike): ContainmentIndex {
+  return finish(containmentSteps(data));
+}
+
+function* containmentSteps(data: GraphLike): Generator<void, ContainmentIndex> {
+  let work = 0;
   let byEdges = containmentCache.get(data.nodes);
   if (!byEdges) {
     byEdges = new WeakMap();
@@ -62,9 +81,10 @@ function containmentIndex(data: GraphLike): ContainmentIndex {
   const cached = byEdges.get(data.edges);
   if (cached) return cached;
   const { byId, byIndex } = getGraphLookups(data);
-  const parents = sourceParents(data, byIndex);
+  const parents = yield* sourceParents(data, byIndex);
   const children = new Map<string, string[]>();
   for (const [child, parent] of parents) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     const siblings = children.get(parent) ?? [];
     siblings.push(child);
     children.set(parent, siblings);
@@ -75,20 +95,32 @@ function containmentIndex(data: GraphLike): ContainmentIndex {
 }
 
 function expandContainment(
+  index: ContainmentIndex,
+  rootIds: readonly string[],
+  includeChildDocuments: boolean,
+) {
+  return finish(expandSteps(index, rootIds, includeChildDocuments));
+}
+
+function* expandSteps(
   { byId, children }: ContainmentIndex,
   rootIds: readonly string[],
   includeChildDocuments: boolean,
-): Set<string> {
+): Generator<void, Set<string>> {
+  let work = 0;
   const found = new Set<string>();
   const queue: string[] = [];
   for (const rootId of rootIds) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     const root = byId.get(rootId);
     if (!root || !isBlock(root) || found.has(rootId)) continue;
     found.add(rootId);
     queue.push(rootId);
   }
   for (let cursor = 0; cursor < queue.length; cursor++) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     for (const child of children.get(queue[cursor]) ?? []) {
+      if (++work % CHECKPOINT_INTERVAL === 0) yield;
       if (found.has(child)) continue;
       const node = byId.get(child);
       if (!node || (!includeChildDocuments && nodeType(node) === "d")) continue;
@@ -191,20 +223,33 @@ export function projectGraph<Rules extends GraphProjectionRules>(
   searchIds?: ReadonlySet<string>,
   contentExclusions?: ReadonlySet<string>,
 ): CurrentGraph {
+  return finish(projectionSteps(data, filters, searchIds, contentExclusions));
+}
+
+export function* projectionSteps(
+  data: GraphLike,
+  filters: GraphProjectionRules,
+  searchIds?: ReadonlySet<string>,
+  contentExclusions?: ReadonlySet<string>,
+): Generator<void, CurrentGraph> {
+  let work = 0;
   const { byId, byIndex } = getGraphLookups(data);
   const containment =
     filters.scopeId || filters.hierarchy || filters.excludeIds.length
-      ? containmentIndex(data)
+      ? yield* containmentSteps(data)
       : null;
   const scopeIds = filters.scopeId
-    ? expandContainment(containment!, [filters.scopeId], filters.includeChildDocuments)
+    ? yield* expandSteps(containment!, [filters.scopeId], filters.includeChildDocuments)
     : null;
   // All roots share one index and traversal. Overlapping exclusions visit each
   // contained identity once instead of rebuilding the graph for every root.
   const excludedIds = containment
-    ? expandContainment(containment, filters.excludeIds, true)
+    ? yield* expandSteps(containment, filters.excludeIds, true)
     : new Set<string>();
-  for (const id of contentExclusions ?? []) excludedIds.add(id);
+  for (const id of contentExclusions ?? []) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
+    excludedIds.add(id);
+  }
   const candidates = new Set<string>();
   const boundary = {
     scopeIds,
@@ -215,6 +260,7 @@ export function projectGraph<Rules extends GraphProjectionRules>(
   };
   let hasMediators = false;
   for (const node of data.nodes) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     if (sourceRejection(node, boundary, byId)) continue;
     candidates.add(node.id);
     if (!isBlock(node)) hasMediators = true;
@@ -225,6 +271,7 @@ export function projectGraph<Rules extends GraphProjectionRules>(
   if (hasMediators && (filters.notebook || excludedIds.size)) {
     const links = new Map<string, string[]>();
     for (const edge of data.edges) {
+      if (++work % CHECKPOINT_INTERVAL === 0) yield;
       if (!edge.kind.startsWith("database-")) continue;
       const from = byIndex.get(edge.source)?.id;
       const to = byIndex.get(edge.target)?.id;
@@ -236,24 +283,34 @@ export function projectGraph<Rules extends GraphProjectionRules>(
       incoming.push(from);
       links.set(to, incoming);
     }
-    const reached = new Set(
-      data.nodes.filter((node) => isBlock(node) && candidates.has(node.id)).map((node) => node.id),
-    );
-    const queue = [...reached];
+    const reached = new Set<string>();
+    const queue: string[] = [];
+    for (const node of data.nodes) {
+      if (++work % CHECKPOINT_INTERVAL === 0) yield;
+      if (isBlock(node) && candidates.has(node.id)) {
+        reached.add(node.id);
+        queue.push(node.id);
+      }
+    }
     for (let cursor = 0; cursor < queue.length; cursor++) {
+      if (++work % CHECKPOINT_INTERVAL === 0) yield;
       for (const next of links.get(queue[cursor]) ?? []) {
+        if (++work % CHECKPOINT_INTERVAL === 0) yield;
         if (!reached.has(next)) {
           reached.add(next);
           queue.push(next);
         }
       }
     }
-    for (const node of data.nodes)
+    for (const node of data.nodes) {
+      if (++work % CHECKPOINT_INTERVAL === 0) yield;
       if (!isBlock(node) && !reached.has(node.id)) candidates.delete(node.id);
+    }
   }
 
   const eligibleIds = new Set<string>();
   for (const node of data.nodes) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     if (!candidates.has(node.id)) continue;
     const representative = displayRepresentative(node, filters, boundary, byId);
     if (representative) eligibleIds.add(representative.id);
@@ -263,6 +320,7 @@ export function projectGraph<Rules extends GraphProjectionRules>(
   // Dense display positions make pair keys independent of sparse native indices.
   const positions = new Map<string, number>();
   for (const node of data.nodes) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     if (!eligibleIds.has(node.id)) continue;
     positions.set(node.id, visible.length);
     representatives.set(node.id, node.id);
@@ -271,6 +329,7 @@ export function projectGraph<Rules extends GraphProjectionRules>(
   // Display-only representatives must not import their own out-of-scope edges.
   const endpoints = new Map<number, number>();
   for (const node of data.nodes) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     if (!candidates.has(node.id)) continue;
     let position = positions.get(node.id);
     if (position === undefined && isBlock(node) && node.rootId) {
@@ -303,6 +362,7 @@ export function projectGraph<Rules extends GraphProjectionRules>(
     }
   };
   for (const edge of data.edges) {
+    if (++work % CHECKPOINT_INTERVAL === 0) yield;
     if (edge.kind === "hierarchy") continue;
     // Derived candidates are attached after native eligibility and projection.
     if (edge.kind === "text-mention") continue;
@@ -314,11 +374,13 @@ export function projectGraph<Rules extends GraphProjectionRules>(
   if (filters.hierarchy) {
     const parents = containment!.parents;
     for (const node of visible) {
+      if (++work % CHECKPOINT_INTERVAL === 0) yield;
       if (!isBlock(node) || !candidates.has(node.id)) continue;
       let ancestor = parents.get(node.id);
       const visited = new Set([node.id]);
       const viaIds: string[] = [];
       while (ancestor && !visited.has(ancestor)) {
+        if (++work % CHECKPOINT_INTERVAL === 0) yield;
         visited.add(ancestor);
         const parent = byId.get(ancestor);
         // Search results can omit structural containers between two hits.
