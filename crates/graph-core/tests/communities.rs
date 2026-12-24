@@ -26,8 +26,8 @@ fn layout_membership_is_reproducible_and_ignores_reciprocal_duplicates_and_self_
     let edges = two_cliques();
     let expected = detect_communities(12, &edges, 1.0).unwrap();
     let mut reordered = Vec::new();
-    for pair in edges.chunks_exact(2).rev() {
-        reordered.extend([pair[1], pair[0], pair[0], pair[1], pair[0], pair[0]]);
+    for &[a, b] in edges.as_chunks::<2>().0.iter().rev() {
+        reordered.extend([b, a, a, b, a, a]);
     }
     assert_eq!(detect_communities(12, &reordered, 1.0).unwrap(), expected);
     assert_eq!(detect_communities(12, &edges, 1.0).unwrap(), expected);

@@ -11,12 +11,12 @@ pub fn detect_communities(
     if !resolution.is_finite() || !(0.1..=8.0).contains(&resolution) {
         return Err("Community resolution must be between 0.1 and 8".into());
     }
-    if !endpoints.len().is_multiple_of(2) {
+    let (edges, remainder) = endpoints.as_chunks::<2>();
+    if !remainder.is_empty() {
         return Err("Community edges must contain endpoint pairs".into());
     }
-    let mut pairs = Vec::with_capacity(endpoints.len() / 2);
-    for edge in endpoints.chunks_exact(2) {
-        let (a, b) = (edge[0], edge[1]);
+    let mut pairs = Vec::with_capacity(edges.len());
+    for &[a, b] in edges {
         if a >= nodes || b >= nodes {
             return Err("Community edge endpoint is outside the graph".into());
         }

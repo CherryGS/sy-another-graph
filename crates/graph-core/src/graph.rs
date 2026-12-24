@@ -61,22 +61,22 @@ impl Graph {
 
     /// Validate the complete input before replacing the current snapshot.
     pub fn load(&mut self, nodes: u32, endpoints: &[u32]) -> Result<(), String> {
-        if !endpoints.len().is_multiple_of(2) {
+        let (edges, remainder) = endpoints.as_chunks::<2>();
+        if !remainder.is_empty() {
             return Err("Edge data must contain source/target pairs".into());
         }
         if nodes == u32::MAX {
             return Err("Node count exceeds the supported index range".into());
         }
-        let mut pairs = Vec::with_capacity(endpoints.len() / 2);
-        for pair in endpoints.chunks_exact(2) {
-            if pair[0] >= nodes || pair[1] >= nodes {
+        let mut pairs = Vec::with_capacity(edges.len());
+        for &[source, target] in edges {
+            if source >= nodes || target >= nodes {
                 return Err(format!(
-                    "Edge endpoint outside node range: {} -> {}",
-                    pair[0], pair[1]
+                    "Edge endpoint outside node range: {source} -> {target}"
                 ));
             }
-            if pair[0] != pair[1] {
-                pairs.push((pair[0], pair[1]));
+            if source != target {
+                pairs.push((source, target));
             }
         }
         pairs.sort_unstable();

@@ -375,23 +375,24 @@ describe("SiYuan keyset pagination through the API", () => {
   it("selects one complete index row per repeated ID, retaining references and reporting the ambiguity", async () => {
     const database = databaseFixture(5);
     const id = documentId(2);
-    database
-      .prepare(
-        "INSERT INTO blocks(rowid, id, box, path, hpath, content, type, root_id, parent_id, ial, markdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      )
-      .run(
-        9007199254740993n,
-        id,
-        "book",
-        `/${documentId(0)}.sy`,
-        "/Chosen source",
-        "New passage",
-        "p",
-        documentId(0),
-        documentId(1),
-        '{: name="Chosen name"}',
-        "Chosen markdown",
-      );
+    const insert = database.prepare(
+      "INSERT INTO blocks(rowid, id, box, path, hpath, content, type, root_id, parent_id, ial, markdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    // Newer node:sqlite also converts run().lastInsertRowid, even when unused.
+    insert.setReadBigInts(true);
+    insert.run(
+      9007199254740993n,
+      id,
+      "book",
+      `/${documentId(0)}.sy`,
+      "/Chosen source",
+      "New passage",
+      "p",
+      documentId(0),
+      documentId(1),
+      '{: name="Chosen name"}',
+      "Chosen markdown",
+    );
     mockSiYuan(database, { pageSize: 1 });
     const graph = await loadSiYuanGraph(new AbortController().signal, () => {});
     expect(graph.nodes).toHaveLength(5);
@@ -575,11 +576,11 @@ describe("SiYuan keyset pagination through the API", () => {
     database
       .prepare("UPDATE blocks SET content = ? WHERE id >= ? AND id < ?")
       .run(content, documentId(64), documentId(320));
-    database
-      .prepare(
-        "INSERT INTO blocks(rowid,id,box,path,hpath,content,type,root_id,parent_id,ial,markdown) VALUES (9007199254740993,?, 'book', '/chosen.sy', '/标题', ?, 'p', ?, ?, ?, ?)",
-      )
-      .run(documentId(330), content, documentId(1), documentId(1), '{: name="标题"}', content);
+    const insert = database.prepare(
+      "INSERT INTO blocks(rowid,id,box,path,hpath,content,type,root_id,parent_id,ial,markdown) VALUES (9007199254740993,?, 'book', '/chosen.sy', '/标题', ?, 'p', ?, ?, ?, ?)",
+    );
+    insert.setReadBigInts(true);
+    insert.run(documentId(330), content, documentId(1), documentId(1), '{: name="标题"}', content);
     mockSiYuan(database);
     const load = () => loadSiYuanGraph(new AbortController().signal, () => {});
     const ordinary = await load();
@@ -876,6 +877,7 @@ describe("SiYuan keyset pagination through the API", () => {
     const insert = database.prepare(
       "INSERT INTO refs(rowid, block_id, def_block_id) VALUES (?, ?, ?)",
     );
+    insert.setReadBigInts(true);
     insert.run(-9223372036854775808n, documentId(0), documentId(1));
     database.exec("BEGIN");
     for (let index = 0; index < 5000; index++)
