@@ -27,6 +27,10 @@ class ElementStub extends EventTarget {
   parentElement: ElementStub | null = null;
   visible = true;
   visibility = "visible";
+  page: ElementStub | null = null;
+  closest(selector: string) {
+    return selector === ".layout__center" ? this.page : null;
+  }
   inert = false;
   title = "";
   tabIndex = 0;
@@ -140,7 +144,7 @@ function harness() {
       frames.delete(id);
     },
     getComputedStyle(element: ElementStub) {
-      return { visibility: element.visibility };
+      return { ...element.style, visibility: element.visibility };
     },
   });
   const Observer = class extends ObserverStub {
@@ -435,6 +439,30 @@ describe("plugin-lifetime workbench browsing context", () => {
     expect(host.document.created).toHaveLength(0);
     host.session.dispose();
     expect(host.document.body.children).toHaveLength(0);
+  });
+
+  it("copies only the outer page corners across tab bars, splits and theme changes", () => {
+    const host = harness();
+    const tab = host.placeholder();
+    const page = host.placeholder();
+    tab.page = page;
+    page.box = { left: 20, top: 30, width: 1000, height: 740 };
+    page.style.borderTopLeftRadius = "12px";
+    page.style.borderBottomLeftRadius = "12px";
+    page.style.borderBottomRightRadius = "9px";
+    host.attach(tab);
+    const style = host.iframe().parentElement!.style;
+    expect(style.borderTopLeftRadius).toBe("");
+    expect(style.borderBottomLeftRadius).toBe("12px");
+    expect(style.borderBottomRightRadius).toBe("9px");
+    tab.box.width = 500;
+    host.session.refresh();
+    host.flush();
+    expect(style.borderBottomRightRadius).toBe("");
+    page.style.borderBottomLeftRadius = "6px";
+    host.session.refresh();
+    host.flush();
+    expect(style.borderBottomLeftRadius).toBe("6px");
   });
 
   it("keeps the iframe connected, its state and viewport intact while host tabs hide and show", () => {

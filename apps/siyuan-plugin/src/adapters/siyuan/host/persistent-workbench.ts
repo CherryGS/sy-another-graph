@@ -5,6 +5,24 @@ import { readSearchSnapshot, type SearchGraphSnapshot } from "../../../modules/s
 
 export const WORKBENCH_CHANNEL = "sy-another-graph";
 
+// The stable iframe lives outside the rounded workspace. Clip only coincident
+// corners so tab headers and interior split boundaries stay square.
+function syncPageCorners(container: HTMLElement, anchor: HTMLElement, rect: DOMRect) {
+  const page = anchor.closest(".layout__center");
+  const box = page?.getBoundingClientRect();
+  const style = page && window.getComputedStyle(page);
+  const left = box && Math.abs(rect.left - box.left) < 1;
+  const right = box && Math.abs(rect.right - box.right) < 1;
+  const top = box && Math.abs(rect.top - box.top) < 1;
+  const bottom = box && Math.abs(rect.bottom - box.bottom) < 1;
+  container.style.borderTopLeftRadius = style && top && left ? style.borderTopLeftRadius : "";
+  container.style.borderTopRightRadius = style && top && right ? style.borderTopRightRadius : "";
+  container.style.borderBottomLeftRadius =
+    style && bottom && left ? style.borderBottomLeftRadius : "";
+  container.style.borderBottomRightRadius =
+    style && bottom && right ? style.borderBottomRightRadius : "";
+}
+
 /**
  * A plugin-owned browsing context. Tab panels are disposable positioning anchors;
  * the iframe itself is attached to the document exactly once until plugin unload.
@@ -215,6 +233,7 @@ export class PersistentWorkbench {
         )
           continue;
         rect = candidate;
+        syncPageCorners(container, anchor, rect);
         break;
       }
     }

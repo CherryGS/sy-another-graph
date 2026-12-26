@@ -11,7 +11,7 @@ import { useWorkbenchState } from "./use-workbench-state";
 afterEach(cleanup);
 
 it.each([2, 8500])(
-  "keeps projection, explanation, discovery and renderer inputs on a metadata-only refresh with %i nodes",
+  "keeps projection, explanation and renderer inputs without mounting discovery on refresh with %i nodes",
   async (count) => {
     const original: GraphDataset = {
       source: "siyuan",
@@ -71,8 +71,7 @@ it.each([2, 8500])(
       ),
     });
     await waitFor(() => expect(hook.result.current.view.nodes).toHaveLength(count));
-    act(() => hook.result.current.discovery.setOpen(true));
-    await waitFor(() => expect(hook.result.current.discovery.index).toBeDefined());
+    expect(hook.result.current).not.toHaveProperty("discovery");
     const before = hook.result.current;
     await act(async () => {
       await workspace.refresh();
@@ -81,7 +80,7 @@ it.each([2, 8500])(
     expect(after.data?.loadedAt).toBe("second");
     expect(after.currentGraph).toBe(before.currentGraph);
     expect(after.view).toBe(before.view);
-    expect(after.discovery.index).toBe(before.discovery.index);
+    expect(after).not.toHaveProperty("discovery");
     expect(after.data?.notebooks).toBe(original.notebooks);
     expect(
       explainNode(after.facts!, after.currentGraph!, after.view, after.backgroundIds, "a").steps.at(
@@ -89,7 +88,6 @@ it.each([2, 8500])(
       )?.message.code,
     ).toBe("graph.traceVisible");
     await act(async () => {
-      hook.result.current.discovery.setOpen(false);
       hook.result.current.setSelectedId("a");
     });
     await act(async () => hook.result.current.findPath("b"));

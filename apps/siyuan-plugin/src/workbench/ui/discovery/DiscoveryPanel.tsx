@@ -27,11 +27,15 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/shared/ui/fie
 import { Separator } from "@/shared/ui/separator";
 import { useLocale } from "../../../shared/i18n/react";
 import { t, text, locale } from "../../../shared/i18n/runtime";
-import type { WorkbenchState } from "../../model/state";
+import type { WorkbenchState as ActiveWorkbenchState } from "../../model/state";
+import type { useDiscovery } from "../../model/use-discovery";
 import type { GraphEdge } from "../../../core/graph/types";
 import { supportingEdges } from "../../../modules/discovery/reference-graph";
 import type { DiscoveryMatch } from "../../../modules/discovery/types";
 import { NativePreviewButton } from "../inspector/NativePreviewButton";
+
+// Discovery is disconnected pending redesign. Keep its state out of the live workbench.
+type WorkbenchState = ActiveWorkbenchState & { discovery: ReturnType<typeof useDiscovery> };
 
 function Pages({
   page,

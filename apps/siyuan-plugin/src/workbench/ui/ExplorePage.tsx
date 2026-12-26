@@ -62,17 +62,14 @@ export function ExplorePage({ active }: { active: boolean }) {
   const scopeMissing =
     !!data && !!filters.scopeId && !state.sourceLookups?.byId.has(filters.scopeId);
   const hasInspector = !!selected || !!state.inspectedEdge;
-  const discoveryLabels = useMemo(() => {
-    const candidate = state.discovery.candidate;
+  const spotlightLabels = useMemo(() => {
     const labels = new Set(state.spotlightIds);
     if (state.routeIds?.length) {
       labels.add(state.routeIds[0]);
       labels.add(state.routeIds[state.routeIds.length - 1]);
     }
-    if (candidate !== undefined && state.discovery.index)
-      labels.add(state.discovery.index.documents[candidate].id);
     return [...labels];
-  }, [state.spotlightIds, state.routeIds, state.discovery.candidate, state.discovery.index]);
+  }, [state.spotlightIds, state.routeIds]);
   return (
     <div className="explore-page flex size-full min-w-0 flex-col">
       <div
@@ -248,13 +245,12 @@ export function ExplorePage({ active }: { active: boolean }) {
                 chosenIds={state.chosenIds}
                 manualPins={state.manualPins}
                 onPinPositions={state.changeManualPins}
-                highlightedIds={state.discovery.spotlight?.ids ?? highlightedIds}
+                highlightedIds={highlightedIds}
                 routeIds={state.routeIds}
                 routeDirection={state.direction}
                 inspectedEdge={state.inspectedEdge}
                 onCloseEdge={state.closeEdge}
-                spotlightIds={discoveryLabels}
-                evidenceEdges={state.discovery.spotlight?.edges}
+                spotlightIds={spotlightLabels}
                 searchOrigins={state.searchOrigins}
                 active={active && !state.canvasPending}
                 colorBy={state.colorBy}

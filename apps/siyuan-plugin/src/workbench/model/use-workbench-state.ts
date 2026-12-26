@@ -32,7 +32,6 @@ import { useGraphEngine } from "./use-graph-engine";
 import { pathTargets, useRoute } from "./use-route";
 import { useManualPins } from "./use-manual-pins";
 import { useLayeredLayout } from "./use-layered-layout";
-import { useDiscovery } from "./use-discovery";
 import { ExplorationRequest } from "../../application/sessions/exploration-request";
 import { normalizeVisualPreferences, useVisualPreferences } from "./visual-preferences";
 import { normalizeGraphSettings, type GraphSettings } from "../presentation/settings";
@@ -280,11 +279,6 @@ export function useWorkbenchState() {
     mentionsPending || source.refreshing,
     engineError,
   );
-  const discovery = useDiscovery(
-    filters.references ? baseGraph : null,
-    chosenIds,
-    source.refreshing,
-  );
 
   useEffect(() => {
     // eslint-disable-next-line react/set-state-in-effect -- Scope/source/type changes invalidate selections and pins against the same graph used for traversal.
@@ -489,7 +483,6 @@ export function useWorkbenchState() {
     baseGraph,
     currentGraph,
     layeredLayout,
-    discovery,
     addChosen: (id: string) => {
       if (!currentGraph?.eligibleIds.has(id)) return;
       setSelection((previous) =>
