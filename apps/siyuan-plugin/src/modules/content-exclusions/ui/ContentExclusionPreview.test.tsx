@@ -58,6 +58,24 @@ const props = {
   canLocate: () => false,
 };
 
+it("keeps partial and unavailable diagnostics on an unchanged exclusion prefix", async () => {
+  const unchanged = { ...options, result: runExclusionPipeline(data, [], context) };
+  const limited = { ...data, skippedReferences: 1, mentionBlocks: undefined };
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <ContentExclusionPreview {...props} data={limited} options={{ ...unchanged, chosenIds: [] }} />,
+  );
+  await user.click(screen.getByText(t("contentExclusions.net")));
+  await screen.findByText("Newly hidden isolates 0");
+  expect(screen.getByText(t("contentExclusions.partial"))).toBeTruthy();
+  expect(screen.queryByText(/Mentions unavailable/)).toBeNull();
+
+  rerender(<ContentExclusionPreview {...props} data={limited} options={unchanged} />);
+  await screen.findByText(/Mentions unavailable/);
+  expect(screen.queryByText(/Newly hidden isolates/)).toBeNull();
+  expect(screen.getByText("Lost relationships 0")).toBeTruthy();
+});
+
 it("compares both scopes on demand with the same settings, shows lost and revealed edges and discloses limits", async () => {
   const requests: MentionRequest[] = [];
   const terminate = vi.fn();

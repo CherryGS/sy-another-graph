@@ -1,6 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { getGraphLookups } from "../../core/graph/graph-lookups";
 import type { GraphEdge } from "../../core/graph/types";
+import type { GraphDirection } from "../../application/sessions/graph-engine";
 import { EDGE_KIND_LABELS } from "../../workbench/presentation/graph-labels";
 import { pointAt, projectPosition, type AsyncPointGeometry } from "./geometry";
 import type { PreparedGraph } from "./prepare-graph";
@@ -16,12 +17,22 @@ interface Props {
   geometry: AsyncPointGeometry;
   data: PreparedGraph;
   routeIds?: readonly string[] | null;
+  routeDirection?: GraphDirection;
   locked?: GraphEdge | null;
   inspect: (edge: GraphEdge) => void;
   close: () => void;
 }
 
-export function LinkOverlay({ ref, geometry, data, routeIds, locked, inspect, close }: Props) {
+export function LinkOverlay({
+  ref,
+  geometry,
+  data,
+  routeIds,
+  routeDirection,
+  locked,
+  inspect,
+  close,
+}: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const [preview, setPreview] = useState<{ data: PreparedGraph; edge: GraphEdge } | null>(null);
   if (preview && (preview.data !== data || locked)) setPreview(null);
@@ -29,7 +40,10 @@ export function LinkOverlay({ ref, geometry, data, routeIds, locked, inspect, cl
   const refresh = useRef<(projectionOnly?: boolean) => void>(() => {});
   const pair = locked ?? (preview?.data === data ? preview.edge : null);
   const graph = useMemo(() => ({ nodes: data.indexToNode, edges: data.indexToEdge }), [data]);
-  const strokes = useMemo(() => overlayStrokes(graph, routeIds, pair), [graph, routeIds, pair]);
+  const strokes = useMemo(
+    () => overlayStrokes(graph, routeIds, pair, routeDirection),
+    [graph, routeIds, pair, routeDirection],
+  );
   const hover = (edge?: GraphEdge) => {
     window.clearTimeout(timer.current);
     if (locked) return;
@@ -71,6 +85,7 @@ export function LinkOverlay({ ref, geometry, data, routeIds, locked, inspect, cl
     let frame = 0,
       pending = false,
       dirty = true,
+      retried = false,
       nextRead = 0;
     const points = new Map<number, ReturnType<typeof pointAt>>();
     const draw = () => {
@@ -113,15 +128,23 @@ export function LinkOverlay({ ref, geometry, data, routeIds, locked, inspect, cl
       void geometry
         .getPointPositionsAsync({ dimensions, signal: abort.signal })
         .then((positions) => {
-          if (abort.signal.aborted || positions.length !== dimensions * data.pointsCount) return;
+          if (abort.signal.aborted || Boolean(geometry.is3D) !== (dimensions === 3)) return;
+          if (positions.length !== dimensions * data.pointsCount)
+            throw new Error("Route positions do not match the displayed graph");
+          retried = false;
           for (const { from, to } of lines) {
             points.set(from, pointAt(positions, from, dimensions));
             points.set(to, pointAt(positions, to, dimensions));
           }
           draw();
         })
-        .catch(() => {
+        .catch((failure: unknown) => {
           if (!abort.signal.aborted) {
+            if (!retried && failure instanceof Error && failure.name === "AbortError") {
+              retried = true;
+              dirty = true;
+              return;
+            }
             points.clear();
             draw();
           }

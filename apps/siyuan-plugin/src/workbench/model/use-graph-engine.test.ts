@@ -6,7 +6,7 @@ import { numericTopology } from "../../core/scope/graph-model";
 import { EngineInterrupted } from "../../application/sessions/graph-engine";
 import { useGraphEngine } from "./use-graph-engine";
 import { useLayeredLayout } from "./use-layered-layout";
-import { useRoute } from "./use-route";
+import { pathTargets, useRoute } from "./use-route";
 
 const createEngine = vi.hoisted(() => vi.fn());
 vi.mock("./services", () => ({ useWorkbenchServices: () => ({ createEngine }) }));
@@ -26,6 +26,59 @@ function graph(): CurrentGraph {
     representatives: new Map(),
   };
 }
+
+it("resolves exact IDs before titles and offers every exact duplicate by ID", () => {
+  const g = graph();
+  g.nodes[0].label = "b";
+  g.nodes[1].label = "Shared";
+  g.nodes[2].label = "Shared";
+  expect(pathTargets(g, "b")).toEqual([g.nodes[1]]);
+  expect(pathTargets(g, "Shared")).toEqual(g.nodes.slice(1));
+  expect(pathTargets(g, "shared")).toEqual([]);
+  expect(pathTargets(g, "c")).toEqual([g.nodes[2]]);
+  const replacement = graph();
+  replacement.nodes[0].label = "Shared";
+  expect(pathTargets(replacement, "Shared")).toEqual([replacement.nodes[0]]);
+});
+
+it("retries failed paths with current direction and ignores a superseded retry", async () => {
+  const g = graph();
+  const report = vi.fn();
+  let finish!: (ids: Uint32Array) => void;
+  const shortestPath = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("failed"))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Uint32Array>((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockRejectedValueOnce(new Error("failed again"))
+    .mockResolvedValueOnce(Uint32Array.of(0, 2));
+  const loaded = {
+    graph: g,
+    topology: numericTopology(g),
+    engine: { shortestPath, neighborhood: vi.fn(), distances: vi.fn() },
+  };
+  const { result, rerender } = renderHook(
+    (direction: "out" | "in") => useRoute(loaded, direction, report),
+    { initialProps: "out" as "out" | "in" },
+  );
+  await act(async () => result.current.setIntent({ from: "a", to: "c" }));
+  expect(result.current.pending).toBe(false);
+  act(() => result.current.retry!());
+  expect(result.current.pending).toBe(true);
+  expect(result.current.retry).toBeUndefined();
+  await act(async () => rerender("in"));
+  await act(async () => finish(Uint32Array.of(0, 1, 2)));
+  expect(result.current.ids).toBeNull();
+  await act(async () => result.current.retry!());
+  expect(shortestPath).toHaveBeenLastCalledWith(0, 2, "in", expect.any(Function));
+  expect(result.current.ids).toEqual(["a", "c"]);
+  expect(result.current.retry).toBeUndefined();
+  expect(report).toHaveBeenCalledTimes(2);
+});
 
 it("ignores a late route from a previous graph and clears a confirmed missing endpoint", async () => {
   const g = graph(),

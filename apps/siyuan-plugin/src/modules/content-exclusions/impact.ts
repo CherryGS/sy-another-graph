@@ -4,7 +4,6 @@ import {
   isBlock,
   nodeType,
   projectionSteps,
-  scopeGraph,
   type CurrentGraph,
 } from "../../core/scope/graph-model";
 import { runSliced } from "../../shared/lib/work-slices";
@@ -47,23 +46,51 @@ export async function impactProjections(
   return { before, after };
 }
 
-function* relations(graph: CurrentGraph) {
-  const { byIndex } = getGraphLookups(graph);
-  const edges = new Map<string, RelationChange>();
-  for (const edge of graph.edges) {
-    if (edges.size % 256 === 0) yield;
-    const source = byIndex.get(edge.source)!.id;
-    const target = byIndex.get(edge.target)!.id;
-    const kind = edge.kind;
-    edges.set(JSON.stringify([source, target, kind]), {
-      source,
-      target,
-      kind,
-      before: edge.weight,
-      after: 0,
-    });
+export function emptyImpact() {
+  return {
+    documents: [] as string[],
+    blocks: [] as string[],
+    removedIds: [] as string[],
+    indirect: [] as string[],
+    isolated: [] as string[],
+    lost: [] as RelationChange[],
+    weaker: [] as RelationChange[],
+    added: [] as RelationChange[],
+    references: 0,
+    lostByKind: new Map<GraphEdgeKind, number>(),
+  };
+}
+
+// Handles can be sparse or reassigned across revisions. Reuse the baseline
+// positions for a subset, falling back to persistent IDs on the first mismatch.
+function* endpointPositions(before: CurrentGraph, after: CurrentGraph) {
+  const ids: string[] = [];
+  const previous = new Map<number, number>();
+  let work = 0;
+  for (const node of before.nodes) {
+    if (++work % 256 === 0) yield;
+    previous.set(node.index, ids.length);
+    ids.push(node.id);
   }
-  return edges;
+  for (const node of after.nodes) {
+    if (++work % 256 === 0) yield;
+    const position = previous.get(node.index);
+    if (position !== undefined && ids[position] === node.id) continue;
+    const byId = new Map<string, number>();
+    for (let i = 0; i < ids.length; i++) {
+      if (++work % 256 === 0) yield;
+      byId.set(ids[i], i);
+    }
+    const current = new Map<number, number>();
+    for (const { index, id } of after.nodes) {
+      if (++work % 256 === 0) yield;
+      const existing = byId.get(id);
+      current.set(index, existing ?? ids.length);
+      if (existing === undefined) ids.push(id);
+    }
+    return { ids, previous, current };
+  }
+  return { ids, previous, current: previous };
 }
 
 /** Diff projected relationships before display-only isolation. A later step
@@ -75,11 +102,10 @@ export function* compareImpact(
   after: CurrentGraph,
   display: ImpactDisplay,
 ) {
-  const documents: string[] = [],
-    blocks: string[] = [],
-    removedIds: string[] = [],
-    indirect: string[] = [],
-    isolated: string[] = [];
+  const result = emptyImpact();
+  if (before === after) return result;
+  const { documents, blocks, removedIds, indirect, isolated, lost, weaker, added, lostByKind } =
+    result;
   const { byId } = getGraphLookups(data);
   let work = 0;
   for (const id of before.sourceIds) {
@@ -95,48 +121,64 @@ export function* compareImpact(
       if (!after.excludedIds.has(id)) indirect.push(id);
     }
   }
-  if (display.hideIsolated) {
-    const exempt = new Set([...display.chosenIds, ...display.manualPinIds]);
-    const visible = (graph: CurrentGraph) =>
-      scopeGraph(graph, graph.eligibleIds, exempt, true).nodes;
-    const remaining = new Set(visible(after).map((node) => node.id));
-    for (const { id } of visible(before)) {
-      if (++work % 256 === 0) yield;
-      if (after.eligibleIds.has(id) && !remaining.has(id)) isolated.push(id);
-    }
-  }
-  const lost: RelationChange[] = [],
-    weaker: RelationChange[] = [],
-    added: RelationChange[] = [];
-  const previous = yield* relations(before);
-  const current = yield* relations(after);
-  let references = 0;
-  const lostByKind = new Map<GraphEdgeKind, number>();
-  for (const [key, edge] of previous) {
+  const { ids, previous, current } = yield* endpointPositions(before, after);
+  const numeric = Number.isSafeInteger(ids.length * ids.length);
+  const key = (from: number, to: number) => (numeric ? from * ids.length + to : `${from}:${to}`);
+  // Projection groups each directed pair once per kind. Index only the
+  // after edges and emit changes in their respective projection orders.
+  const pairs = new Map<GraphEdgeKind, Map<number | string, number>>();
+  const matched = new Uint8Array(after.edges.length);
+  const connectedBefore = display.hideIsolated ? new Uint8Array(ids.length) : undefined;
+  const connectedAfter = display.hideIsolated ? new Uint8Array(ids.length) : undefined;
+  for (let i = 0; i < after.edges.length; i++) {
     if (++work % 256 === 0) yield;
-    edge.after = current.get(key)?.before ?? 0;
-    if (edge.before <= edge.after) continue;
-    if (edge.kind === "reference") references += edge.before - edge.after;
-    if (current.has(key)) weaker.push(edge);
+    const edge = after.edges[i];
+    const from = current.get(edge.source)!;
+    const to = current.get(edge.target)!;
+    if (connectedAfter && from !== to) connectedAfter[from] = connectedAfter[to] = 1;
+    let group = pairs.get(edge.kind);
+    if (!group) pairs.set(edge.kind, (group = new Map()));
+    group.set(key(from, to), i);
+  }
+  for (const edge of before.edges) {
+    if (++work % 256 === 0) yield;
+    const from = previous.get(edge.source)!;
+    const to = previous.get(edge.target)!;
+    if (connectedBefore && from !== to) connectedBefore[from] = connectedBefore[to] = 1;
+    const { kind, weight } = edge;
+    const index = pairs.get(kind)?.get(key(from, to));
+    const remaining = index === undefined ? 0 : after.edges[index].weight;
+    if (index !== undefined) matched[index] = 1;
+    if (weight <= remaining) continue;
+    const change = { source: ids[from], target: ids[to], kind, before: weight, after: remaining };
+    if (kind === "reference") result.references += weight - remaining;
+    if (index !== undefined) weaker.push(change);
     else {
-      lost.push(edge);
-      lostByKind.set(edge.kind, (lostByKind.get(edge.kind) ?? 0) + 1);
+      lost.push(change);
+      lostByKind.set(kind, (lostByKind.get(kind) ?? 0) + 1);
     }
   }
-  for (const [key, edge] of current) {
+  for (let i = 0; i < after.edges.length; i++) {
     if (++work % 256 === 0) yield;
-    if (!previous.has(key)) added.push({ ...edge, before: 0, after: edge.before });
+    if (matched[i]) continue;
+    const edge = after.edges[i];
+    added.push({
+      source: ids[current.get(edge.source)!],
+      target: ids[current.get(edge.target)!],
+      kind: edge.kind,
+      before: 0,
+      after: edge.weight,
+    });
   }
-  return {
-    documents,
-    blocks,
-    removedIds,
-    indirect,
-    isolated,
-    lost,
-    weaker,
-    added,
-    references,
-    lostByKind,
-  };
+  if (connectedBefore && connectedAfter) {
+    const chosen = new Set(display.chosenIds);
+    for (let i = 0; i < before.nodes.length; i++) {
+      if (++work % 256 === 0) yield;
+      if (!connectedBefore[i] || connectedAfter[i]) continue;
+      const id = ids[i];
+      if (after.eligibleIds.has(id) && !chosen.has(id) && !display.manualPinIds.has(id))
+        isolated.push(id);
+    }
+  }
+  return result;
 }

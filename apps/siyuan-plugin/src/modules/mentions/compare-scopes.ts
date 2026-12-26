@@ -9,6 +9,10 @@ export type ComparisonSettings = Pick<
   "chosenIds" | "mode" | "excludedPhrases" | "excludedPatterns"
 >;
 
+export function mentionsEnabled(settings: ComparisonSettings) {
+  return settings.mode !== "off" && (settings.mode !== "selected" || settings.chosenIds.length > 0);
+}
+
 /** Reuse one private index across the two projections without changing the
  * active graph's scope, query, or name-exclusion baseline. */
 export async function compareMentionScopes(
@@ -18,8 +22,7 @@ export async function compareMentionScopes(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
-  if (settings.mode === "off" || (settings.mode === "selected" && !settings.chosenIds.length))
-    return { ...pair, partial: false };
+  if (!mentionsEnabled(settings)) return { ...pair, partial: false };
   const blocks = data.mentionBlocks;
   if (!blocks) throw new MessageError(message("text.refreshTheGraphToReadTheTextNeeded"));
   let publish: (snapshot: MentionSnapshot) => void;

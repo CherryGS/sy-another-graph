@@ -6,7 +6,6 @@ import {
   type CameraState,
   type Dimensions,
   type Point2D,
-  type PointPosition,
   type ProjectionApi,
 } from "./geometry";
 
@@ -38,7 +37,7 @@ export function positionApi(renderer: unknown): PositionApi {
   throw new MessageError(msg("text.theRendererCannotUpdateNodePositionsPleaseReload"));
 }
 
-export type NodePositions = ReadonlyMap<string, readonly number[]>;
+export type NodePositions = Pick<ReadonlyMap<string, readonly number[]>, "get">;
 /** All camera and projection operations are public Cosmograph APIs. */
 export interface ViewportApi extends ProjectionApi {
   getCanvas(): HTMLCanvasElement | null;
@@ -65,18 +64,21 @@ export type ViewportSnapshot =
 /** Capture only IDs in the graph that is actually backed by the current GPU tables. */
 export function captureNodePositions(
   renderer: unknown,
-  ids: readonly string[],
+  indices: ReadonlyMap<string, number>,
   dimensions: Dimensions = 2,
 ): NodePositions {
   const values = positionApi(renderer).getPointPositions({ dimensions });
-  if (!values || values.length !== ids.length * dimensions)
+  if (!values || values.length !== indices.size * dimensions)
     throw new MessageError(msg("text.nodeCoordinatesDoNotMatchTheGraphThe"));
-  const positions = new Map<string, PointPosition>();
-  ids.forEach((id, index) => {
-    const point = pointAt(values, index, dimensions);
-    if (point.every(Number.isFinite)) positions.set(id, point);
-  });
-  return positions;
+  const snapshot = values.slice();
+  return {
+    get(id) {
+      const index = indices.get(id);
+      if (index === undefined) return;
+      const point = pointAt(snapshot, index, dimensions);
+      return point.every(Number.isFinite) ? point : undefined;
+    },
+  };
 }
 
 /** Reindex existing coordinates by stable ID, leaving new points at their new initial positions. */

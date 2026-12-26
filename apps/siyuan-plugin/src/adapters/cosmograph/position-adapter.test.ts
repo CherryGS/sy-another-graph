@@ -146,7 +146,13 @@ describe("chosen position movement", () => {
       }),
       render: vi.fn(),
     };
-    const saved = captureNodePositions(api, ["a", "b"]);
+    const saved = captureNodePositions(
+      api,
+      new Map([
+        ["a", 0],
+        ["b", 1],
+      ]),
+    );
     original[0] = 999;
     positions = new Float32Array([1, 2, 300, 400, 5, 6]);
     expect(restoreNodePositions(api, ["b", "new", "a"], saved)).toBe(2);
@@ -164,9 +170,15 @@ describe("chosen position movement", () => {
       setPointPositions: vi.fn(),
       render: vi.fn(),
     };
-    expect(() => captureNodePositions(api, ["a", "b"])).toThrow(
-      "text.nodeCoordinatesDoNotMatchTheGraphThe",
-    );
+    expect(() =>
+      captureNodePositions(
+        api,
+        new Map([
+          ["a", 0],
+          ["b", 1],
+        ]),
+      ),
+    ).toThrow("text.nodeCoordinatesDoNotMatchTheGraphThe");
     expect(() => restoreNodePositions(api, ["a", "b"], new Map())).toThrow(
       "text.updatedCoordinatesDoNotMatchTheGraphThe",
     );

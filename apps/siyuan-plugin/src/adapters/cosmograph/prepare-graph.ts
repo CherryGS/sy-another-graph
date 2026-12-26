@@ -1,4 +1,5 @@
-import { workSlices } from "../../shared/lib/work-slices";
+import { runSliced, workSlices } from "../../shared/lib/work-slices";
+import { graphLookupSteps } from "../../core/graph/graph-lookups";
 import { nodeType } from "../../core/scope/filter-types";
 import { message as msg, MessageError } from "../../core/diagnostics/message";
 import type { CosmographConfig } from "@cosmograph/cosmograph";
@@ -37,27 +38,29 @@ function accented(id: string, origins?: SearchOrigins) {
   return origin === "match" || origin === "projected-match";
 }
 
-/** Dense indices let both directions and every kind share one numeric pair key. */
-async function countNeighbors(
-  nodes: readonly CanvasNode[],
-  edges: readonly CanvasEdge[],
-  signal: AbortSignal,
-) {
-  const visit = workSlices(signal);
-  const dense = new Map<number, number>();
-  await visit(nodes.length, (i) => dense.set(nodes[i].index, i));
+/** Scan each incident list once. A neighbor marked in this row already counted,
+ * independent of direction or kind. No graph-sized set of pairs is retained. */
+function* countNeighbors(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[]) {
+  const lookup = yield* graphLookupSteps({ nodes, edges });
   const counts = new Uint32Array(nodes.length);
-  const seen = new Set<number>();
-  await visit(edges.length, (i) => {
-    const a = dense.get(edges[i].source);
-    const b = dense.get(edges[i].target);
-    if (a === undefined || b === undefined || a === b) return;
-    const pair = Math.min(a, b) * nodes.length + Math.max(a, b);
-    if (seen.has(pair)) return;
-    seen.add(pair);
-    counts[a]++;
-    counts[b]++;
-  });
+  const lastRow = new Map<number, number>();
+  let work = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    if (++work % 256 === 0) yield;
+    lastRow.set(nodes[i].index, -1);
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    if (++work % 256 === 0) yield;
+    const a = nodes[i].index;
+    for (const edge of lookup.incidentEdges(a)) {
+      if (++work % 256 === 0) yield;
+      const b = edge.source === a ? edge.target : edge.source;
+      const row = lastRow.get(b);
+      if (a === b || row === undefined || row === i) continue;
+      lastRow.set(b, i);
+      counts[i]++;
+    }
+  }
   return counts;
 }
 
@@ -185,7 +188,7 @@ async function encodeInputs(
   const weight = new Float32Array(edges.length);
   const width = new Float32Array(edges.length);
   const style = new Uint8Array(edges.length);
-  const indexToEdge: CanvasEdge[] = [];
+  let filtered: CanvasEdge[] | undefined;
   const widths = new LinkWidths();
   let linkCount = 0;
   await visit(edges.length, (position) => {
@@ -193,7 +196,10 @@ async function encodeInputs(
     const from = originalToDense.get(edge.source);
     const to = originalToDense.get(edge.target);
     // The caller may filter nodes without rebuilding the original graph's edge list.
-    if (from === undefined || to === undefined) return;
+    if (from === undefined || to === undefined) {
+      filtered ??= edges.slice(0, position);
+      return;
+    }
     sourceIndex[linkCount] = from;
     targetIndex[linkCount] = to;
     const hierarchy = edge.kind === "hierarchy";
@@ -204,11 +210,12 @@ async function encodeInputs(
     if (settings.weightWidths) widths.sample(edge.kind, weight[linkCount]);
     style[linkCount] = edge.kind === "text-mention" ? 2 : hierarchy ? 1 : 0;
     // Preserve the exact source edge, including self-loops and original provenance.
-    indexToEdge.push(edge);
+    filtered?.push(edge);
     linkCount++;
   });
 
   signal.throwIfAborted();
+  const indexToEdge = filtered ?? edges;
   await visit(linkCount, (i) => {
     width[i] = widths.width(indexToEdge[i].kind, settings.weightWidths ? weight[i] : 1);
   });
@@ -252,7 +259,7 @@ export async function restoreGraphIPC(
     data.indexToEdge,
     signal,
     encode,
-    data.neighbors ?? (await countNeighbors(data.indexToNode, data.indexToEdge, signal)),
+    data.neighbors ?? (await runSliced(countNeighbors(data.indexToNode, data.indexToEdge), signal)),
     data.tableSettings ?? DEFAULT_GRAPH_SETTINGS,
     data.searchOrigins,
   );
@@ -274,10 +281,11 @@ export async function prepareGraph(
   const reuse =
     previous && (await reusableInputs(previous, nodes, edges, signal, settings, searchOrigins));
   // Link-only changes can change the point table even when degrees are unchanged.
-  const neighbors =
-    reuse?.links && previous?.neighbors
-      ? previous.neighbors
-      : await countNeighbors(nodes, edges, signal);
+  let neighbors: Uint32Array<ArrayBuffer>;
+  if (reuse?.links && previous?.neighbors) {
+    neighbors = previous.neighbors;
+    await runSliced(graphLookupSteps({ nodes, edges }), signal);
+  } else neighbors = await runSliced(countNeighbors(nodes, edges), signal);
   if (previous && reuse) {
     if (reuse.points && neighbors !== previous.neighbors) {
       await workSlices(signal)(nodes.length, (i) => {
@@ -311,6 +319,8 @@ export async function prepareGraph(
     );
   const pointSource = previous && reuse?.points ? previous : null;
   const renderedEdges = only === "points" ? edges : indexToEdge;
+  if (renderedEdges !== edges)
+    await runSliced(graphLookupSteps({ nodes, edges: renderedEdges }), signal);
   return {
     tableSettings: settings,
     neighbors,

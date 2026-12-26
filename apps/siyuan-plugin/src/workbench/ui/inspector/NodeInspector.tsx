@@ -19,6 +19,7 @@ import { Input } from "@/shared/ui/input";
 import { ScrollArea } from "@/shared/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import type { WorkbenchState } from "../../model/state";
+import type { GraphNode } from "../../../core/graph/types";
 import { nodeColor } from "../../presentation/node-colors";
 import { nodeType } from "../../../core/scope/graph-model";
 import { NODE_TYPE_LABELS, nodeLocation } from "../../presentation/graph-labels";
@@ -29,9 +30,21 @@ import { searchOriginDescription } from "../../presentation/search-origins";
 import { UNREACHABLE } from "../../../modules/layout/layers";
 import { InspectorPanel } from "./InspectorPanel";
 
+const TARGET_PAGE_SIZE = 40;
+
 export function NodeInspector({ state }: { state: WorkbenchState }) {
   useLocale();
   const [target, setTarget] = useState("");
+  const [choices, setChoices] = useState<{
+    graph: WorkbenchState["currentGraph"];
+    matches: GraphNode[];
+    limit: number;
+  } | null>(null);
+  if (choices && choices.graph !== state.currentGraph) setChoices(null);
+  const submit = (value: string) => {
+    const matches = state.findPath(value);
+    setChoices(matches ? { graph: state.currentGraph, matches, limit: TARGET_PAGE_SIZE } : null);
+  };
   const targetId = useId();
   const node = state.selected;
   if (!node) return null;
@@ -187,7 +200,7 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
                   className="px-2 pb-2"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (!state.busy && target) void state.findPath(target);
+                    if (!state.busy && target) submit(target);
                   }}
                 >
                   <FieldGroup>
@@ -197,9 +210,55 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
                         id={targetId}
                         aria-label={t("text.pathTargetNode")}
                         value={target}
-                        onChange={(event) => setTarget(event.target.value)}
+                        onChange={(event) => {
+                          setChoices(null);
+                          setTarget(event.target.value);
+                        }}
                       />
                     </Field>
+                    {choices && (
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <p role="status" className="text-xs text-muted-foreground">
+                          {t("path.chooseTarget")}
+                        </p>
+                        {choices.matches.slice(0, choices.limit).map((match) => {
+                          const book = state.data?.notebooks.find(
+                            (item) => item.id === match.notebook,
+                          );
+                          const context = [book?.name, nodeLocation(match)]
+                            .filter(Boolean)
+                            .join(" · ");
+                          return (
+                            <Button
+                              key={match.id}
+                              type="button"
+                              variant="outline"
+                              className="h-auto min-w-0 flex-col items-start gap-0.5 py-1.5 text-left whitespace-normal"
+                              disabled={state.busy}
+                              onClick={() => {
+                                setTarget(match.id);
+                                submit(match.id);
+                              }}
+                            >
+                              {context && <span className="break-all">{context}</span>}
+                              <code className="break-all text-xs">{match.id}</code>
+                            </Button>
+                          );
+                        })}
+                        {choices.matches.length > choices.limit && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            type="button"
+                            onClick={() =>
+                              setChoices({ ...choices, limit: choices.limit + TARGET_PAGE_SIZE })
+                            }
+                          >
+                            {t("text.more")}
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     <Button
                       variant="outline"
                       type="submit"

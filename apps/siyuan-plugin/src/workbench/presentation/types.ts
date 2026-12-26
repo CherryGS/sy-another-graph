@@ -1,4 +1,5 @@
 import type { GraphColorMode } from "./node-colors";
+import type { GraphDirection } from "../../application/sessions/graph-engine";
 import type { GraphEdge } from "../../core/graph/types";
 import type { GraphSettings } from "./settings";
 import type { SearchOrigins } from "../../modules/search/origins";
@@ -36,6 +37,8 @@ export interface CanvasStats {
 export interface GraphCanvasProps {
   /** Semantic topology is independent of color, prepared rows and hidden isolates. */
   analysisGraph: GraphLike;
+  /** All acquired identities, before any projection. Omitted on partial reads. */
+  completeSourceIds?: { has(id: string): boolean };
   grouping?: GraphGrouping;
   layers?: GraphLayers;
   relayoutRequest?: number;
@@ -49,6 +52,7 @@ export interface GraphCanvasProps {
   chosenIds: readonly string[];
   highlightedIds?: readonly string[];
   routeIds?: readonly string[] | null;
+  routeDirection?: GraphDirection;
   inspectedEdge?: GraphEdge | null;
   onCloseEdge?: () => void;
   spotlightIds?: readonly string[];

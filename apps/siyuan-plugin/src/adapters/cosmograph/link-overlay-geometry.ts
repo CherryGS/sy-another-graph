@@ -1,5 +1,6 @@
 import { getGraphLookups, pairEdges, type GraphLike } from "../../core/graph/graph-lookups";
 import type { GraphEdge } from "../../core/graph/types";
+import type { GraphDirection } from "../../application/sessions/graph-engine";
 import type { Point2D } from "./geometry";
 interface Stroke {
   a: number;
@@ -15,6 +16,7 @@ export function overlayStrokes(
   graph: GraphLike,
   routeIds?: readonly string[] | null,
   pair?: GraphEdge | null,
+  direction: GraphDirection = "both",
 ): Stroke[] {
   if (!pair && !routeIds?.length) return [];
   const lookup = getGraphLookups(graph);
@@ -25,8 +27,12 @@ export function overlayStrokes(
       const b = lookup.byId.get(routeIds[i])?.index;
       if (a === undefined || b === undefined) continue;
       const relationships = pairEdges(graph, a, b);
-      if (relationships.length)
-        strokes.push({ a, b, edge: relationships[0], relationships, bend: 0, route: true });
+      // The clicked group must support traversal. Keep the whole pair for inspection.
+      const edge =
+        direction === "both"
+          ? relationships[0]
+          : relationships.find((item) => item.source === (direction === "out" ? a : b));
+      if (edge) strokes.push({ a, b, edge, relationships, bend: 0, route: true });
     }
   }
   if (pair) {

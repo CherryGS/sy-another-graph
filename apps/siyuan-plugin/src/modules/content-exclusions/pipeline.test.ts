@@ -149,6 +149,71 @@ describe("empty-document minimum spanning forest", () => {
 });
 describe("ordered exclusion impact", () => {
   const display = { chosenIds: [], manualPinIds: new Set<string>(), hideIsolated: true };
+  it("skips identical graphs and still observes cancellation during a sliced comparison", async () => {
+    const data = graph(Array.from({ length: 512 }, (_, i) => doc(String(i), i)));
+    const before = projectGraph(data, context().projection);
+    expect(compareImpact(data, before, before, display).next()).toMatchObject({
+      done: true,
+      value: { lost: [], weaker: [], added: [], isolated: [], references: 0 },
+    });
+    const controller = new AbortController();
+    const steps = compareImpact(data, before, { ...before }, display);
+    expect(steps.next().done).toBe(false);
+    controller.abort();
+    await expect(runSliced(steps, controller.signal)).rejects.toBe(controller.signal.reason);
+  });
+
+  it.each([true, false])(
+    "preserves directed changes and isolate order across sparse handles (remapped %s)",
+    async (remap) => {
+      const a = Number.MAX_SAFE_INTEGER;
+      const b = a - 1;
+      const data = graph([doc("C", 3), doc("A", a), doc("B", b), doc("D", 4)]);
+      const before = projectGraph(data, context().projection);
+      before.edges = [
+        { source: b, target: a, kind: "reference", weight: 5 },
+        { source: a, target: b, kind: "reference", weight: 4 },
+        { source: a, target: b, kind: "text-mention", weight: 3 },
+        { source: 4, target: 3, kind: "hierarchy", weight: 1 },
+      ];
+      const from = remap ? b : a,
+        to = remap ? a : b;
+      const after = projectGraph(
+        graph([doc("B", to), doc("A", from), doc("D", 4), doc("C", 3)]),
+        context().projection,
+      );
+      after.edges = [
+        { source: from, target: from, kind: "reference", weight: 1 },
+        { source: from, target: to, kind: "text-mention", weight: 2 },
+        { source: 3, target: 3, kind: "hierarchy", weight: 1 },
+        { source: from, target: to, kind: "reference", weight: 1 },
+      ];
+      const diff = await runSliced(
+        compareImpact(data, before, after, display),
+        new AbortController().signal,
+      );
+      expect(diff).toMatchObject({
+        lost: [
+          { source: "B", target: "A", kind: "reference", before: 5, after: 0 },
+          { source: "D", target: "C", kind: "hierarchy" },
+        ],
+        weaker: [
+          { source: "A", target: "B", kind: "reference", before: 4, after: 1 },
+          { source: "A", target: "B", kind: "text-mention", before: 3, after: 2 },
+        ],
+        added: [
+          { source: "A", target: "A", kind: "reference", before: 0, after: 1 },
+          { source: "C", target: "C", kind: "hierarchy" },
+        ],
+        isolated: ["C", "D"],
+        references: 8,
+        lostByKind: new Map([
+          ["reference", 1],
+          ["hierarchy", 1],
+        ]),
+      });
+    },
+  );
   it("distinguishes source losses from indirectly lost document representatives", async () => {
     const data = graph([doc("A", 0), doc("P", 1, false, { blockType: "p", rootId: "A" })]);
     const settings = context();

@@ -23,21 +23,29 @@ const graphCache = new WeakMap<readonly GraphNode[], WeakMap<readonly GraphEdge[
 const searchCache = new WeakMap<readonly GraphNode[], (string | undefined)[]>();
 const NO_EDGES: readonly GraphEdge[] = Object.freeze([]);
 
-function nodeLookups(nodes: readonly GraphNode[]): NodeLookups {
+function finish<T>(steps: Generator<void, T>): T {
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+function* nodeLookups(nodes: readonly GraphNode[]): Generator<void, NodeLookups> {
   const cached = nodeCache.get(nodes);
   if (cached) return cached;
   const byId = new Map<string, GraphNode>();
   const byIndex = new Map<number, GraphNode>();
+  let processed = 0;
   for (const node of nodes) {
+    if (++processed % 256 === 0) yield;
     byId.set(node.id, node);
     byIndex.set(node.index, node);
   }
-  const result = { byId, byIndex };
+  const result = nodeCache.get(nodes) ?? { byId, byIndex };
   nodeCache.set(nodes, result);
   return result;
 }
 
-function incidentIndex(edges: readonly GraphEdge[]) {
+function* buildIncidentIndex(edges: readonly GraphEdge[]) {
   const cached = edgeCache.get(edges);
   if (cached) return cached;
   const incident = new Map<number, GraphEdge[]>();
@@ -46,13 +54,29 @@ function incidentIndex(edges: readonly GraphEdge[]) {
     if (list) list.push(edge);
     else incident.set(index, [edge]);
   };
+  let processed = 0;
   for (const edge of edges) {
+    if (++processed % 256 === 0) yield;
     add(edge.source, edge);
     // A self-reference is one incident relationship, matching the source list.
     if (edge.target !== edge.source) add(edge.target, edge);
   }
-  edgeCache.set(edges, incident);
-  return incident;
+  // A synchronous reader may have finished the same immutable input during a yield.
+  const result = edgeCache.get(edges) ?? incident;
+  edgeCache.set(edges, result);
+  return result;
+}
+
+function incidentIndex(edges: readonly GraphEdge[]) {
+  return edgeCache.get(edges) ?? finish(buildIncidentIndex(edges));
+}
+
+/** Warm interaction indexes during cancellable graph preparation. Other consumers
+ * retain lazy incident lookup and share the same completed immutable indexes. */
+export function* graphLookupSteps(graph: GraphLike) {
+  yield* nodeLookups(graph.nodes);
+  yield* buildIncidentIndex(graph.edges);
+  return getGraphLookups(graph);
 }
 
 /** Reuse node and edge indexes even when a caller constructs a new wrapper. */
@@ -64,7 +88,7 @@ export function getGraphLookups(graph: GraphLike): GraphLookups {
   }
   const cached = byEdges.get(graph.edges);
   if (cached) return cached;
-  const nodes = nodeLookups(graph.nodes);
+  const nodes = nodeCache.get(graph.nodes) ?? finish(nodeLookups(graph.nodes));
   const edges = graph.edges;
   const result: GraphLookups = {
     ...nodes,
@@ -76,13 +100,13 @@ export function getGraphLookups(graph: GraphLike): GraphLookups {
 }
 
 /** The pair is unordered, each returned relationship retains its original direction. */
-export function pairEdges(graph: GraphLike, a: number, b: number) {
-  return getGraphLookups(graph)
-    .incidentEdges(a)
-    .filter(
-      (edge) =>
-        (edge.source === a && edge.target === b) || (edge.source === b && edge.target === a),
-    );
+export function pairEdges(graph: Pick<GraphLike, "edges">, a: number, b: number) {
+  const index = incidentIndex(graph.edges);
+  const left = index.get(a) ?? NO_EDGES;
+  const right = index.get(b) ?? NO_EDGES;
+  return (left.length <= right.length ? left : right).filter(
+    (edge) => (edge.source === a && edge.target === b) || (edge.source === b && edge.target === a),
+  );
 }
 
 /** Match titles and IDs in source order; callers may request a bounded subset. */

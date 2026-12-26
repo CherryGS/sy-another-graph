@@ -32,7 +32,7 @@ import { DragLabelGuard } from "./drag-label-guard";
 import { CanvasGestures } from "./canvas-gestures";
 import { ChosenLabels } from "./chosen-labels";
 import { LinkOverlay, type LinkOverlayHandle } from "./LinkOverlay";
-import type { AsyncPointGeometry } from "./geometry";
+import { overlayGeometry } from "./overlay-geometry";
 import { CommunityBackground } from "./community-background";
 import { layoutGroupingConfig, renderCommunityPartition } from "./community-layout";
 import { Badge } from "@/shared/ui/badge";
@@ -141,7 +141,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
   } = props;
   const container = useRef<HTMLDivElement>(null);
   const links = useRef<LinkOverlayHandle>(null);
-  const [geometry, setGeometry] = useState<AsyncPointGeometry | null>(null);
+  const [geometry, setGeometry] = useState<ReturnType<typeof overlayGeometry> | null>(null);
   const communityCanvas = useRef<HTMLCanvasElement>(null);
   const communityBackground = useRef<CommunityBackground | null>(null);
   const tooltip = useRef<HTMLDivElement>(null);
@@ -256,6 +256,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     const priorCleanup = previousCleanup;
     let database: LocalDuckDB | undefined;
     let owned: RendererSession | undefined;
+    let overlays: ReturnType<typeof overlayGeometry> | undefined;
     let labels: ChosenLabels | undefined;
     let background: CommunityBackground | undefined;
     let interaction: CanvasGestures | undefined;
@@ -272,6 +273,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     const fail = (failure: unknown) => {
       latestProps.current.onContextMenu?.(null);
       interaction?.cancel();
+      overlays?.invalidate();
       labels?.setActive(false);
       background?.setActive(false);
       labelGuard?.end();
@@ -285,6 +287,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
       event.preventDefault();
       latestProps.current.onContextMenu?.(null);
       interaction?.cancel();
+      overlays?.invalidate();
       labels?.setActive(false);
       background?.setActive(false);
       labelGuard?.end();
@@ -314,6 +317,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         };
         const refreshStoppedLabels = () => {
           if (active && owned?.isInteractive) {
+            overlays?.invalidate();
             links.current?.refresh();
             labels?.refreshAfterSimulation();
             background?.settle();
@@ -362,6 +366,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
             background?.refresh();
           },
           onDragEnd: () => {
+            overlays?.invalidate();
             links.current?.refresh();
             labelGuard?.end();
             labels?.refresh();
@@ -397,7 +402,8 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         };
         interactiveConfig.current = base;
         const graph = new Cosmograph(element, base, database);
-        setGeometry(graph);
+        overlays = overlayGeometry(graph);
+        setGeometry(overlays);
         owned = new RendererSession(
           graph,
           new GraphTableStore(database.connection, preparation.current!.encode),
@@ -405,10 +411,10 @@ export function CosmographCanvas(props: GraphCanvasProps) {
           database.dispose,
           fail,
         );
-        labels = new ChosenLabels(element, graph, choose, setHovered);
+        labels = new ChosenLabels(element, overlays, choose, setHovered);
         chosenLabels.current = labels;
         if (communityCanvas.current) {
-          background = new CommunityBackground(communityCanvas.current, graph);
+          background = new CommunityBackground(communityCanvas.current, overlays);
           communityBackground.current = background;
         }
         const localPosition = (event: MouseEvent): [number, number] => {
@@ -490,6 +496,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
             background?.refresh();
           },
           onEnd: (moved) => {
+            overlays?.invalidate();
             links.current?.refresh();
             labelGuard?.end();
             labels?.refresh();
@@ -515,6 +522,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
       active = false;
       removeContextMenu?.();
       interaction?.dispose();
+      overlays?.dispose();
       labels?.dispose();
       background?.dispose();
       if (communityBackground.current === background) communityBackground.current = null;
@@ -678,8 +686,16 @@ export function CosmographCanvas(props: GraphCanvasProps) {
       gestures.current?.cancel();
     previousChosen.current = chosenIds;
     session?.controls(selectedId, paused, highlightedIds, chosenIds, spotlightIds, evidenceEdges);
-    session?.setManualPins(props.manualPins, (pins) => latestProps.current.onPinPositions?.(pins));
+    if (
+      session?.setManualPins(props.manualPins, (pins) => latestProps.current.onPinPositions?.(pins))
+    ) {
+      geometry?.invalidate();
+      links.current?.refresh();
+      chosenLabels.current?.refresh();
+      communityBackground.current?.settle();
+    }
   }, [
+    geometry,
     session,
     selectedId,
     paused,
@@ -697,6 +713,16 @@ export function CosmographCanvas(props: GraphCanvasProps) {
   }, [session, fitRequest]);
 
   const loading = isPreparing || isRendering || !session;
+  useLayoutEffect(() => {
+    if (!visible || loading || session?.displayed !== prepared) return;
+    return () => geometry?.invalidate();
+  }, [geometry, visible, loading, session, prepared]);
+
+  useEffect(() => {
+    if (visible && props.completeSourceIds && !loading && session && session.displayed === prepared)
+      session.retainSourcePositions(props.completeSourceIds);
+  }, [visible, session, loading, prepared, props.completeSourceIds]);
+
   const rawError = initializationError ?? error;
   const visibleError = rawError ? text(rawError) : null;
   return (
@@ -774,6 +800,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
             geometry={geometry}
             data={prepared}
             routeIds={props.routeIds}
+            routeDirection={props.routeDirection}
             locked={props.inspectedEdge}
             inspect={props.onInspectEdge}
             close={() => props.onCloseEdge?.()}

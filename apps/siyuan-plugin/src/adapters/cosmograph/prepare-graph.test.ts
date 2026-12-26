@@ -6,6 +6,7 @@ import { encodeGraph } from "./encode-graph";
 import type { SearchOrigins } from "../../modules/search/origins";
 import type { CanvasEdge, CanvasNode } from "../../workbench/presentation/types";
 import { nodeColor } from "../../workbench/presentation/node-colors";
+import { getGraphLookups, pairEdges } from "../../core/graph/graph-lookups";
 
 const prepareGraph = async (
   nodes: readonly CanvasNode[],
@@ -37,6 +38,22 @@ function node(id: string, index: number): CanvasNode {
 }
 
 describe("prepareGraph", () => {
+  it("warms lookups before first interaction and shares unfiltered visible edges", async () => {
+    const nodes = [node("a", 4), node("b", 9)];
+    const edges: CanvasEdge[] = [{ source: 4, target: 9, kind: "reference", weight: 1 }];
+    const prepared = await prepareGraph(nodes, edges, new AbortController().signal);
+    expect(prepared.indexToEdge).toBe(edges);
+    const graph = { nodes: prepared.indexToNode, edges: prepared.indexToEdge };
+    for (const list of [nodes, edges])
+      Object.defineProperty(list, Symbol.iterator, {
+        value: () => {
+          throw new Error("Interaction scanned the graph");
+        },
+      });
+    expect(getGraphLookups(graph).byIndex.get(4)).toBe(nodes[0]);
+    expect(pairEdges(graph, 9, 4)[0]).toBe(edges[0]);
+  });
+
   it("sizes by distinct visible neighbors and preserves appearance across partial encodes and restore", async () => {
     const signal = new AbortController().signal;
     const nodes = [node("a", 4), node("b", 9), node("c", 13)];
@@ -101,6 +118,7 @@ describe("prepareGraph", () => {
     expect(current.ipc).toBeNull();
     expect(current.indexToNode).toBe(nodes);
     expect(current.indexToEdge).toBe(edges);
+    expect(pairEdges({ edges: current.indexToEdge }, 9, 12)[0]).toBe(edges[0]);
     expect(current.pointKey).toBe(previous.pointKey);
     expect(current.linkKey).toBe(previous.linkKey);
     await expect(

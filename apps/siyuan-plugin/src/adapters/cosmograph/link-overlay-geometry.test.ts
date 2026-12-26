@@ -31,6 +31,20 @@ it("draws one ordered step per traversal and distinct curves for every visible d
   expect(overlayStrokes(graph, ["a", "missing", "b"])).toEqual([]);
 });
 
+it("opens evidence supporting outgoing and incoming traversal without hiding siblings", () => {
+  for (const [ids, direction] of [
+    [["b", "a"], "out"],
+    [["a", "b"], "in"],
+  ] as const) {
+    const route = overlayStrokes(graph, ids, null, direction);
+    expect(route).toHaveLength(1);
+    expect(route[0].edge).toBe(graph.edges[1]);
+    expect(route[0].relationships).toEqual(graph.edges.slice(0, 3));
+    expect(overlayStrokes(graph, ids, null, "both")[0].edge).toBe(graph.edges[0]);
+  }
+  expect(overlayStrokes(graph, ["b", "c"], null, "out")).toEqual([]);
+});
+
 it("keeps the path outside endpoint hit areas and skips collapsed projections", () => {
   expect(strokePath([0, 0], [100, 0], 0, 8, 10)).toMatch(/^M8 0Q50 0 90 0/);
   expect(strokePath([0, 0], [2, 0], 30, 8, 10)).toBe("");

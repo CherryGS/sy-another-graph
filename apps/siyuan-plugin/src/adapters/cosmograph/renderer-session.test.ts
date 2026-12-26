@@ -1510,6 +1510,27 @@ describe("renderer lifetime", () => {
 });
 
 describe("force continuity", () => {
+  it("evicts only from complete source IDs and keeps manual pins and hidden depth", async () => {
+    const h = harness();
+    const pins = new Map([["p", [0.25, 0.5, 0.75]]]);
+    h.session.setManualPins(pins, vi.fn());
+    const config = { spaceDimensions: 3 as const };
+    await h.session.update(dataWithIds(["a", "av-item:db:b", "c", "p"]), config);
+    h.graph.setPointPositions(new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 1024, 2048, 3072]), {
+      dimensions: 3,
+    });
+    await h.session.update(dataWithIds(["c"]), config);
+    // Partial acquisition omits the database item and supplies no authoritative source.
+    await h.session.update(dataWithIds(["av-item:db:b", "a"]), config);
+    expect([...h.graph.getPointPositions({ dimensions: 3 })]).toEqual([4, 5, 6, 1, 2, 3]);
+    await h.session.update(dataWithIds(["c"]), config);
+    h.session.retainSourcePositions(new Set(["c", "av-item:db:b"]));
+    await h.session.update(dataWithIds(["c", "a", "av-item:db:b", "p"]), config);
+    expect([...h.graph.getPointPositions({ dimensions: 3 })]).toEqual([
+      7, 8, 9, 130, 140, 150, 4, 5, 6, 1024, 2048, 3072,
+    ]);
+    await h.session.dispose();
+  });
   it("captures native depth before a first 3D switch into layers", async () => {
     const h = harness(),
       rows = data();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getGraphLookups, searchGraphNodes } from "./graph-lookups";
+import { getGraphLookups, graphLookupSteps, pairEdges, searchGraphNodes } from "./graph-lookups";
 import type { GraphEdge, GraphNode } from "./types";
 
 function node(id: string, index: number, label = id): GraphNode {
@@ -7,6 +7,25 @@ function node(id: string, index: number, label = id): GraphNode {
 }
 
 describe("immutable graph lookup indexes", () => {
+  it("publishes only complete incident lists and retains a synchronous reader's index", () => {
+    const nodes = [node("a", 10), node("b", 20)];
+    const edges: GraphEdge[] = Array.from({ length: 600 }, (_, i) => ({
+      source: 10,
+      target: i === 599 ? 20 : 10,
+      kind: "reference",
+      weight: 1,
+    }));
+    const graph = { nodes, edges };
+    const pending = graphLookupSteps(graph);
+    expect(pending.next().done).toBe(false);
+    const incident = getGraphLookups(graph).incidentEdges(10);
+    expect(incident).toHaveLength(600);
+    expect(pairEdges(graph, 10, 20)).toEqual([edges.at(-1)]);
+    expect(pairEdges(graph, 10, 10)).toHaveLength(599);
+    Array.from(pending);
+    expect(getGraphLookups(graph).incidentEdges(10)).toBe(incident);
+  });
+
   it("finds sparse source indices and preserves incident order, kinds, and self-reference multiplicity", () => {
     const nodes = [node("a", 10), node("b", 80), node("isolate", 120)];
     const edges: GraphEdge[] = [

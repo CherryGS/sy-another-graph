@@ -2,8 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { failureOf, type Failure } from "../../core/diagnostics/message";
 import type { GraphDataset, GraphEdgeKind } from "../../core/graph/types";
 import { runSliced } from "../../shared/lib/work-slices";
-import { compareMentionScopes, type ComparisonSettings } from "../mentions/compare-scopes";
-import { compareImpact, impactProjections, type ImpactDisplay } from "./impact";
+import {
+  compareMentionScopes,
+  mentionsEnabled,
+  type ComparisonSettings,
+} from "../mentions/compare-scopes";
+import { compareImpact, emptyImpact, impactProjections, type ImpactDisplay } from "./impact";
 import type { ContentExclusionResult } from "./matcher";
 import type { ExclusionImpact } from "./pipeline";
 import type { ExclusionContext } from "./pipeline-model";
@@ -21,6 +25,11 @@ async function resolveImpact(
   step: ExclusionImpact | undefined,
   signal: AbortSignal,
 ) {
+  signal.throwIfAborted();
+  const partial = !!data.warnings.length || data.skippedReferences > 0;
+  // Enabled mentions still need one query to disclose errors or truncation.
+  if ((step ? step.start === step.end : !result.ids.length) && !mentionsEnabled(options))
+    return { details: emptyImpact(), mentionError: "", partial };
   const native = await impactProjections(data, options.context, result, step, signal);
   let mentionError: Failure = "";
   const { mode, chosenIds, excludedPhrases, excludedPatterns } = options;
@@ -38,7 +47,7 @@ async function resolveImpact(
   return {
     details,
     mentionError,
-    partial: pair.partial || !!data.warnings.length || data.skippedReferences > 0,
+    partial: pair.partial || partial,
   };
 }
 

@@ -3,6 +3,13 @@ import { ExplorationRequest } from "../../application/sessions/exploration-reque
 import type { GraphDirection } from "../../application/sessions/graph-engine";
 import { message, failureOf, type Failure } from "../../core/diagnostics/message";
 import type { LoadedGraphEngine } from "./use-graph-engine";
+import type { CurrentGraph } from "../../core/scope/graph-model";
+import { getGraphLookups } from "../../core/graph/graph-lookups";
+
+export function pathTargets(graph: CurrentGraph, input: string) {
+  const exact = getGraphLookups(graph).byId.get(input);
+  return exact ? [exact] : graph.nodes.filter((node) => node.label === input);
+}
 
 interface RouteIntent {
   from: string;
@@ -56,6 +63,10 @@ export function useRoute(
   return {
     ids: query && result?.query === query ? result.ids : null,
     pending: !!query && result?.query !== query,
+    retry:
+      query && result?.query === query && result.ids === null
+        ? () => setIntent((current) => (current === query.intent ? { ...current } : current))
+        : undefined,
     setIntent,
   };
 }

@@ -22,6 +22,7 @@ import { FilterPresetMenu } from "./filters/FilterPresetMenu";
 import { GraphSearch } from "./GraphSearch";
 import { GraphActions } from "./GraphActions";
 import { GraphNotices } from "./GraphNotices";
+import { PinRecovery } from "./PinRecovery";
 import { GraphContextMenu } from "./GraphContextMenu";
 import { ReadDiagnostics } from "./diagnostics/ReadDiagnostics";
 import { NodeInspector } from "./inspector/NodeInspector";
@@ -184,12 +185,20 @@ export function ExplorePage({ active }: { active: boolean }) {
           <AlertDescription>{state.focusLabel}</AlertDescription>
         </Alert>
       )}
-      {state.routeIds && (
+      {(state.routeIds || state.retryRoute) && (
         <div
           role="status"
           className="flex items-center justify-center gap-2 border-b bg-background py-1 text-xs"
         >
-          {t("text.shortestPathStepsValue", { p0: state.routeIds.length - 1 })}
+          {state.routeIds && t("text.shortestPathStepsValue", { p0: state.routeIds.length - 1 })}
+          {state.retryRoute && (
+            <>
+              {t("path.failed")}
+              <Button variant="outline" size="sm" onClick={state.retryRoute}>
+                {t("path.retry")}
+              </Button>
+            </>
+          )}
           <Button
             size="icon-xs"
             variant="ghost"
@@ -224,6 +233,11 @@ export function ExplorePage({ active }: { active: boolean }) {
             <div className={cn("size-full", state.hidePendingCanvas && "invisible")}>
               <Renderer
                 analysisGraph={state.currentGraph ?? view}
+                completeSourceIds={
+                  data.warnings.length === 0 && data.skippedReferences === 0
+                    ? state.sourceLookups?.byId
+                    : undefined
+                }
                 grouping={state.layoutGrouping.presentation}
                 layers={state.layeredLayout.layers}
                 relayoutRequest={state.relayoutRequest}
@@ -236,6 +250,7 @@ export function ExplorePage({ active }: { active: boolean }) {
                 onPinPositions={state.changeManualPins}
                 highlightedIds={state.discovery.spotlight?.ids ?? highlightedIds}
                 routeIds={state.routeIds}
+                routeDirection={state.direction}
                 inspectedEdge={state.inspectedEdge}
                 onCloseEdge={state.closeEdge}
                 spotlightIds={discoveryLabels}
@@ -314,11 +329,7 @@ export function ExplorePage({ active }: { active: boolean }) {
           {filters.mentions !== "off" &&
             t("text.textMentionsValue2", { p0: state.mentionState.result.edges.length })}
         </span>
-        {(state.pinStatus === "loadFailed" || state.pinStatus === "saveFailed") && (
-          <span className="text-destructive" role="alert">
-            {state.pinStatus === "loadFailed" ? t("pins.loadFailed") : t("pins.saveFailed")}
-          </span>
-        )}
+        <PinRecovery pinStatus={state.pinStatus} reloadPins={state.reloadPins} />
         <div className="flex shrink-0 items-center gap-0.5">
           <span className={cn(state.chosenIds.length > 0 && "text-action")}>
             {t("selection.count", { count: state.chosenIds.length })}
@@ -328,6 +339,7 @@ export function ExplorePage({ active }: { active: boolean }) {
               variant="ghost"
               size="icon-xs"
               aria-label={t("pins.release", { count: state.manualPinIds.size })}
+              disabled={state.pinStatus === "loading"}
               title={t("pins.release", { count: state.manualPinIds.size })}
               onClick={() => state.changeManualPins(new Map(), null)}
             >

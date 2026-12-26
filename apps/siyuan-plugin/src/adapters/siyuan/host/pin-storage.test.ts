@@ -77,9 +77,11 @@ describe("workspace pins", () => {
     disk = { version: 1, pins: [["other-window", [0, 1]]] };
     expect(await send("pin-save", valid)).toMatchObject({ ok: false });
     expect(port.saveData).not.toHaveBeenCalled();
-    disk = valid;
-    expect(await send("pin-save", valid)).toMatchObject({ ok: true });
-    expect(port.saveData).toHaveBeenCalledWith(PIN_STORAGE_FILE, valid);
+    const updated = { version: 1, pins: [["other-window", [0.2, 0.3]]] };
+    const reload = send("pin-load");
+    expect(await reload).toMatchObject({ ok: true, store: disk });
+    expect(await send("pin-save", updated)).toMatchObject({ ok: true });
+    expect(port.saveData).toHaveBeenCalledWith(PIN_STORAGE_FILE, updated);
     storage.dispose();
   });
 });

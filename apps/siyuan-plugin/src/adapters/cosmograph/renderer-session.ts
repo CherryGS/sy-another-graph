@@ -5,7 +5,7 @@ import type { GraphTableStore, UploadedGraph } from "./graph-tables";
 import type { PreparedGraph } from "./prepare-graph";
 import type { CanvasStats } from "../../workbench/presentation/types";
 import type { ManualPins } from "../../modules/layout/manual-pins";
-import { progressivePositions } from "./force-positions";
+import { ForcePositions, progressivePositions } from "./force-positions";
 import type { GraphEdge } from "../../core/graph/types";
 import type { CameraState, Dimensions } from "./geometry";
 import { sampleLayoutBuffer, type LayoutMetrics } from "./layout-sampler";
@@ -152,7 +152,8 @@ export class RendererSession {
   private gpuView = "";
   private readonly cameras = new Map<string, ViewportSnapshot>();
   private readonly fittedLayers = new Set<string>();
-  private readonly forcePositions = new Map<string, readonly number[]>();
+  private readonly forcePositions = new ForcePositions();
+  private lastSource?: WeakRef<{ has(id: string): boolean }>;
   private manualPins: ManualPins = new Map();
   private onPinPositions?: (pins: ManualPins) => void;
   private restorePins = false;
@@ -203,6 +204,12 @@ export class RendererSession {
     this.closeDatabase = closeDatabase;
     this.reportError = reportError;
     this.scheduler = scheduler;
+  }
+
+  retainSourcePositions(source: { has(id: string): boolean }) {
+    if (this.lastSource?.deref() === source || !this.ready || this.closed) return;
+    this.lastSource = new WeakRef(source);
+    this.forcePositions.retain(source);
   }
 
   get displayed() {
@@ -333,19 +340,17 @@ export class RendererSession {
           this.graph.pause();
           positionsBefore = captureNodePositions(
             this.graph,
-            previousData.indexToId,
+            previousData.idToIndex,
             this.coordinateStride,
           );
           viewportBefore = captureViewport(this.graph);
           if (viewportBefore) this.cameras.set(this.gpuView, viewportBefore);
           if (this.gpuView.startsWith("force")) {
-            for (const [id, point] of positionsBefore) {
-              const old = this.forcePositions.get(id);
-              this.forcePositions.set(
-                id,
-                !this.graph.is3D && old?.length === 3 ? [point[0], point[1], old[2]] : point,
-              );
-            }
+            this.forcePositions.capture(
+              previousData.indexToId,
+              positionsBefore,
+              this.graph.is3D ? "3d" : "2d",
+            );
           }
         }
         const viewportToRestore = transfer ? this.cameras.get(view) : null;
@@ -479,13 +484,8 @@ export class RendererSession {
           if (!this.closed && layered && transfer) {
             // Remember native coordinates before deterministic planes replace them.
             // This also captures a first native Z when a 2D force view enters 3D layers.
-            const initial = captureNodePositions(this.graph, data.indexToId, this.coordinateStride);
-            for (const [id, point] of initial) {
-              const saved = this.forcePositions.get(id);
-              if (!saved) this.forcePositions.set(id, point);
-              else if (saved.length === 2 && point.length === 3)
-                this.forcePositions.set(id, [...saved, point[2]]);
-            }
+            const initial = captureNodePositions(this.graph, data.idToIndex, this.coordinateStride);
+            this.forcePositions.capture(data.indexToId, initial, "initial");
           }
           this.gpuView = view;
           if (
@@ -777,6 +777,7 @@ export class RendererSession {
       this.currentLayout = undefined;
       this.cameras.clear();
       this.forcePositions.clear();
+      this.lastSource = undefined;
       this.diagnosticListeners.clear();
       if (failures.length)
         throw new AggregateError(failures, t("text.failedToReleaseGraphResources"));
@@ -893,11 +894,12 @@ export class RendererSession {
 
   setManualPins(pins: ManualPins | undefined, onChange: (pins: ManualPins) => void) {
     this.onPinPositions = onChange;
-    if (!pins || pins === this.manualPins) return;
+    if (!pins || pins === this.manualPins) return false;
     this.manualPins = pins;
     this.restorePins = pins.size > 0;
     this.pinsDirty = true;
     this.runControl(() => this.applyControls());
+    return this.isInteractive && pins.size > 0 && this.currentConfig?.enableSimulation !== false;
   }
 
   pin(id: string) {

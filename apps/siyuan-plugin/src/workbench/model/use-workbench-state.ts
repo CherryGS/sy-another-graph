@@ -29,14 +29,14 @@ import type { GraphColorMode } from "../presentation/node-colors";
 import type { GraphDirection } from "../../application/sessions/graph-engine";
 import { EMPTY_SELECTION, retainSelection, selectNode } from "../../application/sessions/selection";
 import { useGraphEngine } from "./use-graph-engine";
-import { useRoute } from "./use-route";
+import { pathTargets, useRoute } from "./use-route";
 import { useManualPins } from "./use-manual-pins";
 import { useLayeredLayout } from "./use-layered-layout";
 import { useDiscovery } from "./use-discovery";
 import { ExplorationRequest } from "../../application/sessions/exploration-request";
 import { normalizeVisualPreferences, useVisualPreferences } from "./visual-preferences";
 import { normalizeGraphSettings, type GraphSettings } from "../presentation/settings";
-import { getGraphLookups, searchGraphNodes } from "../../core/graph/graph-lookups";
+import { getGraphLookups, pairEdges, searchGraphNodes } from "../../core/graph/graph-lookups";
 import { withMentionEdges } from "../../modules/mentions/graph-integration";
 import { useMentions } from "../../modules/mentions/use-mentions";
 import { useWorkbenchFilters } from "./use-workbench-filters";
@@ -382,13 +382,14 @@ export function useWorkbenchState() {
     if (!inspectedEdge || !currentLookups) return null;
     const source = currentLookups.byId.get(inspectedEdge.source)?.index;
     const target = currentLookups.byId.get(inspectedEdge.target)?.index;
+    if (source === undefined || target === undefined) return null;
     return (
-      view.edges.find(
+      pairEdges(view, source, target).find(
         (item) =>
           item.source === source && item.target === target && item.kind === inspectedEdge.kind,
       ) ?? null
     );
-  }, [inspectedEdge, currentLookups, view.edges]);
+  }, [inspectedEdge, currentLookups, view]);
   if (inspectedEdge && currentGraph && !edge && !mentionsPending && !mentionState.error)
     setInspectedEdge(null);
   const spotlightIds = useMemo(
@@ -420,7 +421,7 @@ export function useWorkbenchState() {
     setBusy(false);
   };
   const inspectEdge = (edge: GraphEdge) => {
-    if (!currentGraph || !view.edges.includes(edge)) return;
+    if (!currentGraph || !pairEdges(view, edge.source, edge.target).includes(edge)) return;
     const source = currentLookups?.byIndex.get(edge.source);
     const target = currentLookups?.byIndex.get(edge.target);
     if (source && target)
@@ -429,7 +430,7 @@ export function useWorkbenchState() {
   const setDepth = (value: number) => {
     if (Number.isSafeInteger(value) && value >= 0 && value <= 100) setDepthState(value);
   };
-  const findPath = async (targetId: string) => {
+  const findPath = (targetId: string) => {
     if (contentExclusions.pending || contentExclusions.error) {
       setToast(msg("contentExclusions.unavailable"));
       return;
@@ -443,14 +444,17 @@ export function useWorkbenchState() {
       return;
     }
     const loadedGraph = engine.current;
-    const target = currentGraph?.nodes.find(
-      (node) => node.id === targetId || node.label === targetId,
-    );
-    if (!loadedGraph || loadedGraph.graph !== currentGraph || !selected || !target) {
+    if (!loadedGraph || loadedGraph.graph !== currentGraph || !selected) {
       setToast(msg("text.selectValidStartAndEndNodesInThe"));
       return;
     }
-    route.setIntent({ from: selected.id, to: target.id });
+    const matches = pathTargets(loadedGraph.graph, targetId);
+    if (matches.length > 1) return matches;
+    if (!matches.length) {
+      setToast(msg("text.selectValidStartAndEndNodesInThe"));
+      return;
+    }
+    route.setIntent({ from: selected.id, to: matches[0].id });
   };
   const openNativeBlock = (nativeId: string | null) => {
     if (!nativeId || !NATIVE_ID.test(nativeId)) {
@@ -549,6 +553,7 @@ export function useWorkbenchState() {
     spotlightIds,
     focus,
     routeIds: route.ids,
+    retryRoute: route.retry,
     clearRoute: () => route.setIntent(null),
     focusLabel: explorationLabel(activeExploration),
     showFocusNotice: hasExplorationNotice(activeExploration),
