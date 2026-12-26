@@ -18,7 +18,7 @@ The screenshots follow 22 English documents under City Walk in a SiYuan 3.9.1 te
 
 Choose **Filter → Display → Documents only**. Enable block references and turn off containment and text mentions. In graph search, select **Route Plan** and clear the query. Set the neighborhood to **3** hops and choose **Both ways**.
 
-![Route Plan with one outgoing and six incoming relationships](../apps/siyuan-plugin/public/preview.jpg)
+![Route Plan with one outgoing and six incoming relationships](../preview.jpg)
 
 The inspector lists direct connections. The canvas also highlights notes reachable through intermediate nodes. Reduce the depth to **1** to dim more distant notes. You can still find them by title or ID in graph search. Results cover visible nodes, with 50 per page. A new query returns to page one. Press ↓ to enter the list, Enter to choose and Esc to close the list.
 
@@ -40,7 +40,7 @@ Hover a previewable entry to read the passage. Open its source to return to SiYu
 2. Expand **Path finder**, enter the full title **Old Pier** or an exact ID, and click **Find path**. When titles repeat, check the locations and choose a destination.
 3. Follow **Route Plan → Riverside Trail → Old Pier**. The first link counts as one step even though it has two references.
 
-![The two-step path to Old Pier extends beyond the highlighted one-hop neighborhood](../apps/siyuan-plugin/public/screenshots/path.jpg)
+![The two-step path to Old Pier extends beyond the highlighted one-hop neighborhood](../screenshots/path.jpg)
 
 The path starts at the **document or block you are inspecting**. In multi-select mode you can inspect another node to start there. Changing or clearing the selection and changing neighborhood depth leave the path in place. Click **×** beside the step count to clear it separately.
 
@@ -58,7 +58,7 @@ Click a node to select and inspect it. **Shift-click** to add or remove starting
 
 Switch to **Layered**. Starting nodes occupy layer zero. Read left to right by the fewest hops from the nearest starting node. Unreachable nodes sit separately on the right. Neighborhood depth controls only the highlight.
 
-![Hop layers from Route Plan through Riverside Trail to Old Pier](../apps/siyuan-plugin/public/screenshots/layered.jpg)
+![Hop layers from Route Plan through Riverside Trail to Old Pier](../screenshots/layered.jpg)
 
 After dragging nodes, use **Rearrange layers and fit** to restore the layout. Switching back to **Force** restores its running or paused state. Drag the background to pan in 2D or orbit in 3D. Hold Space while dragging to pan in either view. Zoom in with the wheel to read crowded labels.
 

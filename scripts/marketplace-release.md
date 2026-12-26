@@ -3,6 +3,16 @@
 仓库为 `CherryGS/sy-another-graph`，插件 ID 为 `sy-another-graph`。
 项目自有代码使用 MIT，第三方声明见 [NOTICE.md](../NOTICE.md)。
 
+## 集市介绍和图片
+
+直接修改仓库根目录的 [README.md](../README.md) 和 [README_zh_CN.md](../README_zh_CN.md)。
+首图用 `preview.jpg`，其他截图放在根目录的 `screenshots/`，使用相对路径引用 JPG。
+思源在线预览按发布标签查找图片，安装后优先读取插件目录中的同名文件。
+提交时要包含图片文件，大小写必须与 README 一致。
+
+构建会把两份介绍和图片按相同的目录结构放进安装包，并将介绍里的相对文档链接转换成对应版本的 GitHub 链接。
+`pnpm check:plugin` 会核对仓库和构建目录中的图片内容以及文档链接目标。
+
 ## 交互式发布
 
 在仓库根目录运行：

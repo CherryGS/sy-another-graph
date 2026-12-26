@@ -2,7 +2,7 @@
 
 See which SiYuan notes cite a document, trace a path between two notes, and open the paragraphs behind a link.
 
-[简体中文](apps/siyuan-plugin/public/README_zh_CN.md) · [User guide](docs/user-guide.md) · [Mouse & keyboard](docs/mouse-keyboard.md) · [Development](apps/siyuan-plugin/README.md)
+[简体中文](README_zh_CN.md) · [User guide](docs/user-guide.md) · [Mouse & keyboard](docs/mouse-keyboard.md) · [Development](apps/siyuan-plugin/README.md)
 
 ## Start with one note
 
@@ -10,19 +10,19 @@ Install and enable Another Graph from the marketplace in desktop SiYuan **3.8.3+
 
 In this City Walk example from the test workspace, select **Route Plan** in graph search. The inspector lists outgoing and incoming links. Click **Riverside Trail** to see two references, one for the morning walk and one for the return trip.
 
-![Route Plan with three hops highlighted and references listed by direction](apps/siyuan-plugin/public/preview.jpg)
+![Route Plan with three hops highlighted and references listed by direction](preview.jpg)
 
 ## Trace a path to another note
 
 Route Plan has no direct reference to Old Pier. Expand **Path finder**, enter **Old Pier** and click **Find path**. The shortest path takes two steps through Riverside Trail. If several destinations share a title, use their locations to choose one.
 
-![Two steps from Route Plan through Riverside Trail to Old Pier](apps/siyuan-plugin/public/screenshots/path.jpg)
+![Two steps from Route Plan through Riverside Trail to Old Pier](screenshots/path.jpg)
 
 ## Compare starting points
 
 **Shift-click** to add starting nodes. Switch to **Layered** to read the graph from left to right by distance from the nearest starting node. Change direction to follow citations or trace them back to their sources.
 
-![Hop layers starting at Route Plan](apps/siyuan-plugin/public/screenshots/layered.jpg)
+![Hop layers starting at Route Plan](screenshots/layered.jpg)
 
 ## Choose what to explore
 
@@ -46,4 +46,6 @@ The interface follows SiYuan's English or Simplified Chinese setting. Another Gr
 Original project code is [MIT licensed](LICENSE). Visualization is provided by
 [Cosmograph](https://cosmograph.app/) under
 [CC BY-NC 4.0 / separate commercial terms](https://cosmograph.app/docs-general/citing-and-licensing/),
-with its attribution preserved. See [NOTICE.md](NOTICE.md) for bundled terms and modifications.
+with its attribution preserved. See [NOTICE.md](NOTICE.md) for bundled terms and modifications,
+[mention notices](apps/siyuan-plugin/public/third-party-mentions.txt) and
+[community notices](apps/siyuan-plugin/public/third-party-communities.txt).

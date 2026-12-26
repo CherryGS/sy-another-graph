@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { posix } from "node:path";
 import { runInNewContext } from "node:vm";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { verifyMentionWorker } from "./check-mentions-worker.mjs";
 import { verifyPreparationWorker } from "./check-preparation-worker.mjs";
 import { verifyContentExclusionsWorker } from "./check-content-exclusions-worker.mjs";
@@ -29,6 +31,32 @@ for (const file of [
     existsSync(new URL(`../dist/${file}`, import.meta.url)),
     `Missing build asset: ${file}`,
   );
+}
+
+// A file present only in dist still returns 404 in the online marketplace.
+const root = new URL("../../../", import.meta.url);
+const repo = `${manifest.url}/blob/v${manifest.version}/`;
+for (const file of new Set(Object.values(manifest.readme))) {
+  const markdown = readFileSync(new URL(`../dist/${file}`, import.meta.url), "utf8");
+  const images = [];
+  function checkLinks(node) {
+    if (node.type === "image") {
+      const path = posix.join(posix.dirname(file), node.url);
+      const source = readFileSync(new URL(path, root));
+      const built = readFileSync(new URL(`../dist/${path}`, import.meta.url));
+      assert.ok(source.length && source.equals(built), `Marketplace image mismatch: ${path}`);
+      images.push(path);
+    } else if (node.type === "link" && !node.url.startsWith("#")) {
+      assert.match(node.url, /^https:\/\//, `Unresolved marketplace link in ${file}: ${node.url}`);
+      if (node.url.startsWith(repo)) {
+        const path = node.url.slice(repo.length);
+        assert.ok(existsSync(new URL(path, root)), `Missing repository link target: ${path}`);
+      }
+    }
+    node.children?.forEach(checkLinks);
+  }
+  checkLinks(fromMarkdown(markdown));
+  assert.ok(images.length, `Missing marketplace images in ${file}`);
 }
 
 // Prevent a fallback import from silently doubling the packaged database runtime.

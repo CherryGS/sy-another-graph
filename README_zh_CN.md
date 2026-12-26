@@ -2,7 +2,7 @@
 
 在思源里查看谁引用了这篇笔记、两篇文档之间隔了几步，以及一条连线具体来自哪段原文。
 
-[English](README.md) · [使用指南](https://github.com/CherryGS/sy-another-graph/blob/master/docs/user-guide_zh_CN.md) · [鼠标与键盘操作](https://github.com/CherryGS/sy-another-graph/blob/master/docs/mouse-keyboard_zh_CN.md)
+[English](README.md) · [使用指南](docs/user-guide_zh_CN.md) · [鼠标与键盘操作](docs/mouse-keyboard_zh_CN.md)
 
 ## 从一篇笔记出发
 
@@ -31,11 +31,11 @@
 - **阅读和整理**。开启文本提及，核对正文里写到的名称。用自动社区或自定义集合聚拢节点，在 2D / 3D 力导向布局中固定常用位置。
 - **分享结果**。导出当前可见图谱为 JSON。导出内容可能包含原文片段，分享前请检查。
 
-界面跟随思源的中英文设置。图谱读取本地索引，不改写笔记。完整操作和运行要求见[使用指南](https://github.com/CherryGS/sy-another-graph/blob/master/docs/user-guide_zh_CN.md)。
+界面跟随思源的中英文设置。图谱读取本地索引，不改写笔记。完整操作和运行要求见[使用指南](docs/user-guide_zh_CN.md)。
 
 ## 许可与致谢
 
 项目自有代码采用 MIT 许可。图谱可视化由 [Cosmograph](https://cosmograph.app/) 提供，
 遵循 [CC BY-NC 4.0 / 独立商业许可条款](https://cosmograph.app/docs-general/citing-and-licensing/)，并保留署名。
-其他依赖保留各自许可，参见 [文本提及依赖声明](third-party-mentions.txt)
-与 [社区依赖声明](third-party-communities.txt)。
+其他依赖保留各自许可，参见 [文本提及依赖声明](apps/siyuan-plugin/public/third-party-mentions.txt)
+与 [社区依赖声明](apps/siyuan-plugin/public/third-party-communities.txt)。

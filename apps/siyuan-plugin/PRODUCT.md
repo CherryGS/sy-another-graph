@@ -76,8 +76,8 @@ must remain tied to measured workloads, hardware and settings.
   Impeccable; it does not supersede them.
 - Feature/workflow guidance: `../../docs/user-guide.md` and its Chinese version;
   keyboard/mouse guidance: `../../docs/mouse-keyboard_zh_CN.md`.
-- Current public demonstration captures: `public/preview.jpg`,
-  `public/screenshots/layered.jpg` and `public/screenshots/path.jpg`.
+- Current public demonstration captures: `../../preview.jpg`,
+  `../../screenshots/layered.jpg` and `../../screenshots/path.jpg`.
 - Runtime boundaries and build/deployment rules: `../../rules/implementation.md`.
 - Historical UI review: `../../project-doc/report-ui.md`; its recommendations
   require checking against current source and rendered UI.
