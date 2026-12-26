@@ -1,333 +1,164 @@
-# Another Graph · User guide
+# Another Graph user guide
 
-Put references, document structure, and other relationships on a graph. Start from a topic, follow its connections, then return to the notes to check the evidence.
+[简体中文](user-guide_zh_CN.md) · [Overview](../README.md) · [Mouse & keyboard](mouse-keyboard.md)
 
-[简体中文](user-guide_zh_CN.md) · [Overview](../README.md) · [Mouse and keyboard](mouse-keyboard.md)
+To check a citation, [open the source paragraphs](#why-one-link-has-two-records). To work on one project, [set a scope and save a preset](#scope-and-presets). If you already found the material in SiYuan, [build a graph from the search results](#build-a-graph-from-search-results).
 
-## Start with a small example
+## Try it with three notes
 
-These screenshots use the SiYuan test workspace's `Test / Knowledge Atlas Fixture` and a separate `Guide demo` preset. The scope contains demonstration notes. Three example documents contain these **explicit block references**:
+Install and enable Another Graph in the marketplace in desktop SiYuan **3.8.3+**. Click the toolbar icon or press **Alt + Shift + G** (**Option + Shift + G** on macOS). To start at a particular document or block, choose **View in graph** from its context menu in the document tree, on the document title or on the block.
 
-```mermaid
-flowchart LR
-    SolidJS --> Rust["Rust WASM"]
-    SolidJS --> Graph["Graph Theory"]
-    Rust --> Graph
-```
+The screenshots follow 22 English documents under City Walk in a SiYuan 3.9.1 test workspace. To try the main example yourself, create three documents in the same scope and insert SiYuan block references.
 
-- `Graph Theory` is the topic note.
-- `Rust WASM` references `Graph Theory`.
-- `SolidJS` references both, providing co-citation evidence.
+| Document        | What to write                                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| Old Pier        | Describe the place.                                                                                            |
+| Riverside Trail | Insert references to Old Pier and Route Plan.                                                                  |
+| Route Plan      | Write two paragraphs, one for the morning walk and one for the return trip. Reference Riverside Trail in each. |
 
-To follow along, create these three documents in your own workspace and insert SiYuan block references between them. Writing a title as plain text does not create an explicit reference; those connections require Text mentions. Screenshots include additional demonstration notes, so your counts and positions need not match.
+Choose **Filter → Display → Documents only**. Enable block references and turn off containment and text mentions. In graph search, select **Route Plan** and clear the query. Set the neighborhood to **3** hops and choose **Both ways**.
 
-## Get started in three steps
+![Route Plan with one outgoing and six incoming relationships](../apps/siyuan-plugin/public/preview.jpg)
 
-1. Enable the plugin in desktop SiYuan. Click the **Another Graph** toolbar icon or press **Alt+Shift+G**; on macOS, use **Option+Shift+G**.
-2. Search for `Graph Theory` in the graph and click the result. Clearing the query keeps the selected node.
-3. Set **Neighborhood** to `1` and choose **Both ways**. The canvas highlights one-hop connections; the right panel lists the inspected node's relationships.
+The inspector lists direct connections. The canvas also highlights notes reachable through intermediate nodes. Reduce the depth to **1** to dim more distant notes. You can still find them by title or ID in graph search. Results cover visible nodes, with 50 per page. A new query returns to page one. Press ↓ to enter the list, Enter to choose and Esc to close the list.
 
-![Graph Theory selected, with its one-hop neighborhood and node details](../apps/siyuan-plugin/public/preview.jpg)
+## Why one link has two records
 
-_Graph Theory is the selected starting node. Incoming relationships lists notes that reference it. Dimmed nodes remain in scope._
+Under **Outgoing relationships** for Route Plan, click **Riverside Trail**. Both paragraphs point to the same document, so the inspector shows **two records** for one outgoing reference link. Expand the reverse direction to see where Riverside Trail refers back to Route Plan.
 
-Graph search locates nodes already in the current graph; it does not replace the graph with the results. It reports the full match count and displays **50 results per page**. A new query returns to page one. Press `↓` to enter the results, `Enter` to choose one, and `Esc` to return to the input.
+![Two source paragraphs for the morning walk and the return trip, grouped by direction](images/user-guide/evidence-en.jpg)
 
-Alternatively, choose **View in graph** from a document title, document tree, or block context menu to use that document or block as the scope.
+Hover a previewable entry to read the passage. Open its source to return to SiYuan. Where lines overlap on the canvas, hover to separate them and click to hold the pair open. Check the direction and relationship type, then close the inspector to release it.
 
-## Choose starting nodes and follow a neighborhood
+- **Block references** point from the citing block to its target. In document view a document can represent several blocks. Enable the relevant block types for paragraph-level detail.
+- **Containment** uses dashed lines for documents, child documents and blocks. **Database relationships** connect databases, entries and related content. Check their endpoints in the inspector.
+- **Text mentions** use dotted lines for possible name matches. Enable them separately and read the source before drawing conclusions.
 
-Keep these operations separate:
+## Trace a path between notes
 
-| Operation       | Purpose                                                                                                                                   |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Selected nodes  | Starting nodes for neighborhoods, layered layout, and discovery. They have persistent labels and fixed positions.                         |
-| Inspection      | Check an object's type, connections, and sources. In multi-select mode, a normal click changes inspection while keeping the selected set. |
-| Scope filtering | Decide which content can enter the graph. More hops do not bring in nodes outside it.                                                     |
+1. Click **Route Plan** to open its inspector. Choose **Along arrows** or **Both ways**.
+2. Expand **Path finder**, enter the full title **Old Pier** or an exact ID, and click **Find path**. When titles repeat, check the locations and choose a destination.
+3. Follow **Route Plan → Riverside Trail → Old Pier**. The first link counts as one step even though it has two references.
 
-In ordinary single-select mode, clicking a node selects it and opens its details. **Shift-click** adds or removes a starting node. After entering multi-select mode, a normal click only changes inspection, even when one selected node remains. Use **Clear selection** or **Shift-double-click the background** to return to ordinary single selection.
+![The two-step path to Old Pier extends beyond the highlighted one-hop neighborhood](../apps/siyuan-plugin/public/screenshots/path.jpg)
 
-### Directions and hops
+The path starts at the **document or block you are inspecting**. In multi-select mode you can inspect another node to start there. Changing or clearing the selection and changing neighborhood depth leave the path in place. Click **×** beside the step count to clear it separately.
 
-Reference arrows point from the reference's source to its target, such as `Rust WASM → Graph Theory`.
+The graph checks the path again when direction or connections change. If there is no path, check both endpoints, the direction and the enabled relationships. A calculation failure offers **Retry path**. Wait for pending text mentions or source updates to finish before searching.
 
-| Direction      | Follow                                    | In the three-note example                     |
-| -------------- | ----------------------------------------- | --------------------------------------------- |
-| Both ways      | Either direction                          | Graph Theory reaches Rust WASM and SolidJS.   |
-| Along arrows   | Connections leaving the starting node     | Rust WASM reaches Graph Theory.               |
-| Against arrows | Connections pointing to the starting node | Graph Theory reaches notes that reference it. |
+## Compare distances from several starting points
 
-Change Neighborhood from `1` to `2` to highlight two-hop connections. Each enabled relationship costs one hop; repeated reference records do not add hops. Choose the participating relationships in **Filter → Relationships**.
+Click a node to select and inspect it. **Shift-click** to add or remove starting nodes. Once you enter multi-select mode, an ordinary click changes the inspector only, even if one starting node remains. Use **Clear selection** in the bottom bar or **Shift-double-click** the background to return to single selection.
 
-### Common canvas actions
+| Direction      | First hop from Route Plan                                    |
+| -------------- | ------------------------------------------------------------ |
+| Along arrows   | Riverside Trail, which the plan cites.                       |
+| Against arrows | Notes citing the plan, including Packing List and Rain Plan. |
+| Both ways      | Neighbors in either direction.                               |
 
-| Action                                                    | Result                                       |
-| --------------------------------------------------------- | -------------------------------------------- |
-| Drag empty canvas                                         | Pan in 2D; rotate in 3D.                     |
-| Hold `Space` and drag                                     | Pan, including in 3D.                        |
-| Mouse wheel                                               | Zoom.                                        |
-| Drag a node's circle                                      | Move that node.                              |
-| **Shift-drag** from a selected circle or persistent label | Move all selected nodes together.            |
-| Double-click a node or label                              | Open its SiYuan source.                      |
-| Right-click a node or label → **Copy ID**                 | Copy its full ID without changing selection. |
-| **Fit to canvas**, at the bottom right                    | Bring the current graph into view.           |
-| Pause/resume control, at the bottom right                 | Stop or resume force motion.                 |
+Switch to **Layered**. Starting nodes occupy layer zero. Read left to right by the fewest hops from the nearest starting node. Unreachable nodes sit separately on the right. Neighborhood depth controls only the highlight.
 
-To regain an overview, clear selection and use Fit to canvas.
+![Hop layers from Route Plan through Riverside Trail to Old Pier](../apps/siyuan-plugin/public/screenshots/layered.jpg)
 
-## Narrow the scope and save a preset
+After dragging nodes, use **Rearrange layers and fit** to restore the layout. Switching back to **Force** restores its running or paused state. Drag the background to pan in 2D or orbit in 3D. Hold Space while dragging to pan in either view. Zoom in with the wheel to read crowded labels.
 
-For a crowded graph, first decide which notes belong to this exploration.
+## Scope and presets
 
-1. Click **Filter: current preset name** to open the left editor.
-2. Choose **Scope** and a notebook; the example uses `Test`.
-3. Enter a category document or block's full ID. The example scope is `Knowledge Atlas Fixture`.
-4. Enable **Include child documents** to include notes below that document.
-5. **Update preset** to save this configuration, or **Save as preset** to retain another version.
+Click the text portion of **Filter** and open **Scope**. Choose a notebook, then enter a complete document or block ID. Alternatively, inspect a native document or block and click **Use inspected node as scope**. Clear the ID to return to the whole selected notebook.
 
-![Scope editor, active scope name, and inspected-node shortcut](images/user-guide/scope-en.jpg)
+![City Walk as scope with child documents included and Route Plan open for inspection](images/user-guide/scope-en.jpg)
 
-_Only Knowledge Atlas Fixture and its descendant documents are in scope. Use inspected node as scope would switch to the currently inspected document._
+The example uses City Walk in the 图谱示例 · City Walk notebook with **Include child documents** on. This makes descendants eligible. To draw parent-child links, also enable containment under **Relationships**. Extra hops cannot bring in notes outside the scope.
 
-You can first inspect a native document or block and choose **Use inspected node as scope**. Synthetic nodes and relationship inspection do not provide this shortcut. Clearing the ID restores the selected notebook's full scope; notebook and child-document options retain their current values.
+### Apply rules before saving
 
-**Include child documents** determines which content enters the scope. **Containment** in Relationships determines whether parent-child connections are drawn.
+1. Scope and relationship switches take effect directly. For exclusion text, set names and matching rules, use **Apply exclusions** or **Apply set**.
+2. **Not applied** marks a draft. Changing categories or collapsing the editor keeps drafts. When closing, choose whether to continue editing or discard them.
+3. **Preset not saved** marks active changes. Use **Update preset** to keep them in this preset or **Save as preset** to make a separate copy. Both save only applied settings.
 
-| Editor category     | Main controls                                                               |
-| ------------------- | --------------------------------------------------------------------------- |
-| Scope               | Notebook, document/block ID, and child documents.                           |
-| Document exclusions | Remove document contents, subtrees, or empty documents from the graph.      |
-| Relationships       | Enable references, containment, and database relations.                     |
-| Text mentions       | Add possible connections from titles, names, and aliases appearing in text. |
-| Grouping            | Organize positions with communities or custom sets.                         |
-| Node display        | Choose document/block types and hide isolated nodes.                        |
+The arrow next to Filter opens the preset menu. Switch, create, duplicate, rename or delete a preset here. Deleting a preset leaves notes intact. Use **Undo** in the notification to recover a deleted preset. On narrow screens, expanding the filter editor hides the inspector temporarily. Collapse it to return to the same object.
 
-### Apply and save are different steps
+## Check the effect of excluding an archive
 
-- Ordinary scope and relationship controls take effect immediately. Exclusion text and set names/rules need **Apply exclusions** or **Apply set** first.
-- **Not applied** identifies a draft the graph is not yet using.
-- **Preset not saved** identifies an active configuration not yet saved to the preset.
-- **Update preset / Save as preset** saves applied filters and grouping; it does not apply drafts.
+Open **Filter → Exclude → Entire subtrees**, enter **Archive** and click **Compare all steps**. The preview shows that Archive, Last Year and Old Fares would disappear. Review the lost connections and records before applying the draft.
 
-Changing categories or collapsing the current category keeps drafts. Close, Back, and `Esc` offer **Continue editing** or **Discard drafts and exit** when unapplied drafts exist. Applied but unsaved changes remain.
+![Document exclusion impact with the archive and its two children](images/user-guide/exclusions-en.jpg)
 
-Use the **chevron next to the filter button** to switch or manage presets. Create, copy, rename, or delete presets there. Deletion does not delete notes; **Undo** in the notification restores a just-deleted preset. New presets start with documents only, containment off, and text mentions off.
+| Goal                                                    | Choose                                                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Hide the Archive heading document but keep its children | **Document content only** removes the document and its internal blocks.                      |
+| Leave out the whole branch                              | **Entire subtrees** removes matches and all descendants.                                     |
+| Hide blank documents such as Inbox                      | **Empty documents** keeps children. Images, attachments, code and formulas count as content. |
 
-Toolbar groups wrap in narrower windows. Expanded filter content may temporarily hide the inspector; closing or collapsing it restores the same inspected object and keeps the selected starting nodes.
+Enter one full ID, title fragment or `/regex/` per line. For example, `/^Archive$/` matches the entire title while `Archive` also matches Photo Archive. Text and regex matching ignore case. Escape a literal leading slash or backslash with a backslash. Both text-based steps include descendant blocks when you supply a block ID.
 
-## Trace a connection to its source
+Steps run from top to bottom. Drag a handle or focus it and press ↑ / ↓ to reorder. **View details** separates newly removed nodes from previous exclusions and nodes retained for connectivity. By default, the empty-document step preserves necessary connections using enabled references, containment and database relationships. Text mentions do not participate.
 
-A document-level line may aggregate references from several blocks. Check its origin:
+**Compare all steps** compares the scope before exclusions with the complete draft. Removing a paragraph can reduce the weight of a link while leaving both documents connected. Check lost relationships, fewer reference records, reduced weights and newly hidden isolates separately.
 
-1. Select `Graph Theory` and find `Rust WASM` under Incoming relationships.
-2. Click the entry to inspect **Rust WASM → Graph Theory**.
-3. Check the source paragraph and target block. Click a source entry to open it, or hover an entry with preview support to preview it.
+## Bring related notes together
 
-![The original Rust WASM reference paragraph and its Graph Theory target](images/user-guide/evidence-en.jpg)
+Choose **Filter → Grouping → Communities**. Resume the force layout and adjust group attraction. Enable group regions in 2D to see the boundaries. Nodes retain their colors and connections.
 
-_This line comes from an actual block reference, rather than similar titles. Note content stays in its original language._
+![Five available groups with community regions in 2D](images/user-guide/grouping-en.jpg)
 
-| Relationship      | Meaning                                                                        |
-| ----------------- | ------------------------------------------------------------------------------ |
-| Block reference   | An explicit SiYuan reference, directed from source to target.                  |
-| Containment       | Document/block parent-child structure, shown with dashed lines.                |
-| Database relation | A native database/item connection with inspectable endpoints.                  |
-| Text mention      | A possible connection from a title, name, or alias in text; enable separately. |
+For your own categories, choose **Sets**. Create Waterfront, enter `/^(Old Pier|Riverside Trail)$/` and apply it. Create Transport with Old Pier and Ferry Times on separate lines. Transport matches two nodes but receives only one because Waterfront already owns Old Pier. Move Transport to the top to change the assignment.
 
-Node colors depend on the coloring settings. Use arrows, the legend, and details to identify relationship types, directions, and sources.
+Rules within a set combine their matches. Native IDs include descendants, database and entry IDs match exactly, and title fragments and regexes apply to individual nodes. The first enabled matching set wins. Setting attraction to zero keeps assignments. Save the preset to keep the grouping mode, rules, switches and order.
 
-### Find a shortest path
+## Find a place mentioned in prose
 
-Each arrow on the highlighted route marks one step. Changing neighborhood depth keeps the route visible. Hover over overlapping links to separate them. Click a link to inspect the evidence for both directions, grouped by relationship type. Close the panel to release the pair, or use the × beside the step count to clear the route.
+Field Notes says “Look for flood marks on the steps of the Old Pier.” The place name appears as plain text. Choose **Filter → Mentions → All in scope** and open the outgoing Old Pier relationship from Field Notes to check the matching phrase and paragraph.
 
-Expand **Path finder** at the bottom of node details. Enter the target's **full title or ID**, then **Find path**. The target must be in the current computation scope.
+![Field Notes mentions Old Pier in plain text, with the matching sentence in the inspector](images/user-guide/mentions-en.jpg)
 
-Select `Graph Theory`, choose Both ways, and target `Rust WASM`: the example has a one-hop path. With Along arrows, Graph Theory has no outgoing reference, so that route is unreachable. Paths also follow enabled relationships and exclusions.
+For a smaller set, use **Selected nodes**. Selecting a document includes mentions in it. Selecting a block includes its incoming and outgoing mentions. Matching uses document titles, names and individual aliases. Ambiguous targets are marked. A single occurrence counts once per displayed destination.
 
-## Read distances in layered layout
-
-Force layout remembers positions across filters for the session. Each layout has separate 2D and 3D views. In Force, right-click a node or label and choose **Pin position** to save its position across presets and restarts in this workspace. Clearing selection keeps manual pins. Pinning alone does not select a starting node.
-
-Force helps you browse overall structure. Layered shows distances from the selected starting nodes.
-
-1. Select `Graph Theory` and choose Both ways.
-2. Click **Layered**. Nodes run left to right by the fewest hops from the nearest starting node.
-3. Change Neighborhood to adjust highlighting; use **Rearrange layers and fit** to restore the arrangement and view.
-4. Switch **2D / 3D** for columns or spatial planes. Return to **Force** for free motion.
-
-![Graph Theory followed by hop layers](../apps/siyuan-plugin/public/screenshots/layered.jpg)
-
-_Layer zero is the starting node. Layer one connects directly; layer two uses an intermediate node. Unreachable nodes occupy a separate area on the right._
-
-**Neighborhood depth changes highlighting, not the extent of layer calculation.** All selected nodes are equal starting nodes, and each node uses the nearest one's distance. Select a starting node before using Layered. Changing starting nodes, direction, scope, or dimension rearranges the graph. Returning to Force restores its parameters and pause state.
-
-## Discover related documents
-
-**Discover relationships** finds documents with common explicit-reference evidence. It is separate from neighborhood highlighting and semantic search.
-
-| Rule              | Structure | Example                                        |
-| ----------------- | --------- | ---------------------------------------------- |
-| Shared references | A → X ← B | Rust WASM and SolidJS reference Graph Theory.  |
-| Co-cited          | A ← X → B | SolidJS references Graph Theory and Rust WASM. |
-
-Try Co-cited:
-
-1. Select `Graph Theory` and open Discover relationships.
-2. Choose **Co-cited**, then select the `Rust WASM` candidate.
-3. Expand the `SolidJS` evidence and its two actual connections.
-4. Use **+ / Add to selection** to continue from the candidate. Inspecting its evidence alone does not change the starting set.
-
-![Co-citation candidates and both supporting SolidJS connections](../apps/siyuan-plugin/public/screenshots/discovery.jpg)
-
-_SolidJS supplies two references. Overlap is a ranking score, not a probability of semantic similarity._
-
-To try Shared references, start with `Rust WASM`. Graph Theory has no outgoing reference in this example, so getting no result for that rule with Graph Theory is expected.
-
-Enable block references: discovery uses explicit document references inside the current boundary. Selected blocks use their available owning documents. Text mentions, containment, and database relations do not contribute to scores. Closing the panel or clearing its highlight restores ordinary highlighting.
-
-## Exclude categories, archives, and empty documents
-
-Exclusions change the graph without deleting or editing notes. **Filter → Document exclusions** has three independently enabled, reorderable steps:
-
-| Step                  | Effect                                                                | Use it for                                    |
-| --------------------- | --------------------------------------------------------------------- | --------------------------------------------- |
-| Document content only | Remove matching documents and their own blocks; keep child documents. | Hide category documents.                      |
-| Entire subtrees       | Remove a matching document/block and all descendants.                 | Leave an archive or old project out of scope. |
-| Empty documents       | Hide documents without body content; keep child documents.            | Reduce empty category nodes.                  |
-
-For example:
-
-1. Enter `Concepts` in Document content only: keep Graph Theory, Rust WASM, and SolidJS while hiding their category.
-2. Enter `Beta` in Entire subtrees: remove Beta, Discovery, and Roadmap.
-3. Review the preview, then **Apply exclusions**. Update a preset or save as `Guide exclusions`.
-
-![Removing document contents versus an entire subtree](images/user-guide/exclusions-en.jpg)
-
-_This scope loses one node in the contents-only step and three in the subtree step: four in total. Counts belong to this example, not to the rules themselves._
-
-**Compare all steps** compares the draft with the same scope before document exclusions. Removing a hidden paragraph can reduce a link's weight without removing any displayed node. Check lost links, lost reference records, weaker links and newly hidden isolates separately. A self-loop alone counts as isolated. Selected and manually pinned nodes stay visible if still eligible.
-
-Each line accepts a full ID, title substring, or `/regex/`. Regex matches normalized titles case-insensitively; do not append flags after the closing slash. For example:
-
-```text
-/^\d{4}-\d{2}$/
-```
-
-matches a category such as `2026-10`. Prefix literal rules beginning with `/` or `\` with one extra `\`. A block ID removes the block and descendants in either step; document IDs follow the contents/subtree distinction.
-
-**View details** separates nodes removed in this step, removed earlier, matched, and retained for connections. It supports search, paging, copying IDs, and opening sources. Steps run top to bottom and count overlaps once. Drag a handle, or focus it and press `↑ / ↓`, to reorder.
-
-**Keep empty documents needed for connections** is on by default. It may keep empty documents connecting other nodes, using enabled reference, containment, and database relationships. Text mentions do not participate. Titles and child documents are not body content; images, attachments, code, math, and databases are not treated as empty content.
-
-## Bring related nodes together
-
-In **Filter → Grouping**, choose **Communities** to group by connections or **Sets** to specify membership. Grouping preserves individual nodes, their colors, and connections; it does not collapse a group into one node.
-
-Practice with two sets:
-
-1. Add `Concepts` in Sets and apply:
-   ```text
-   /^(Graph Theory|Rust WASM|SolidJS)$/
-   ```
-2. Add `Project Alpha` and apply:
-   ```text
-   /^(Rust WASM|Architecture|Layout|Rendering|Requirements|Overview|Decisions)$/
-   ```
-3. Keep Concepts first. Project Alpha matches seven nodes but owns six: Rust WASM already belongs to Concepts.
-4. Move Project Alpha to the top by dragging its handle or pressing `↑` on it. It now owns Rust WASM. Move it back down to restore ownership.
-5. Adjust attraction and optionally enable **Show group regions (2D)**. Save the preset to retain the mode, rules, enabled states, and order.
-
-![Match counts, ownership counts, and set priority](images/user-guide/grouping-en.jpg)
-
-_Each node belongs to the first enabled matching set. Guide groups stores these example sets._
-
-Rules within a set form a union. **Native document/block IDs** include themselves and all descendants in the original containment tree. **Titles and regex** match individual nodes without expanding to child documents. Database and item IDs match exactly. Sets only group nodes in the current graph and cannot restore exclusions.
-
-Attraction needs a running **Force** layout: resume motion if paused or return from Layered. Attraction `0` preserves membership without a group force. Territories are available in 2D only.
-
-## Add possible connections with text mentions
-
-For notes that name other notes without inserting references, open **Filter → Text mentions**:
-
-- **Off** uses other enabled relationships only.
-- **Selected nodes** generates mentions in selected documents. Selecting blocks includes incoming/outgoing mentions related to those blocks.
-- **All in scope** looks across the current scope, potentially adding many connections.
-
-Create a `Reading Note` with this plain paragraph, without inserting block references:
-
-`Graph Theory helps me understand paths and neighborhoods. Rust WASM runs the graph calculations.`
-
-Keep it and both target notes in scope, select Reading Note, and enable **Selected nodes** to see connections formed by the names in its text.
-
-![Text-mention connections from Reading Note and their actual source](images/user-guide/mentions-en.jpg)
-
-Matching uses titles, names, and individual aliases. Inspect the source passage to judge its relevance; same-name candidates are marked as ambiguous.
-
-Exclude unhelpful names with one **complete phrase** or `/regex/` per line, then Apply exclusions:
-
-```text
-To do
-/^\d{2}$/
-/^\d{4}-\d{2}-\d{2}$/
-```
-
-The two-digit rule does not exclude `101` or `Project 01`. Rules filter candidate names, rather than directly deleting nodes or explicit references. Previewed name/node counts are not removed-edge counts; previews can include acquired candidates outside the current scope.
-
-**Applied exclusions: relation impact** compares removed and added mentions. Excluding a longer name can allow another match to appear, so exclusions do not necessarily only reduce lines. Apply first, then save; presets keep independent rules.
+Exclude common names with one complete phrase or regex per line. For example, `/^\d{2}$/` excludes two-digit names. Click **Apply exclusions**. Nodes and explicit references remain intact. The name preview can include candidates outside the current scope. Check the applied exclusions' relationship impact for additions as well as removals. Excluding a longer name can reveal shorter matches.
 
 ## Build a graph from search results
 
-Graph search locates existing nodes. **Graph all results** in **SiYuan native search** creates an independent temporary scope.
+1. In SiYuan's native search, restrict the search to paragraph blocks and search for **Old Pier**.
+2. Click **Graph all results** in the search tab or dialog. Click again while reading to cancel.
+3. Look for magenta rings around matches. The example adds seven ancestors to five matching paragraphs. Switch to documents only to see documents representing hidden matches.
+4. Click **Return to previous configuration** to restore the earlier preset and unsaved changes.
 
-1. Run a SiYuan native search query. To reproduce this small example, enable only **Document block** in **Search type** and search for `Graph Theory`.
-2. Click **Graph all results** in the search tab/dialog. Click again during reading to cancel.
-3. Explore matches and ancestors. A **magenta outer ring** marks a search match; a document representing a hidden matching block is marked as a projected match.
-4. **Return to previous configuration** restores the original preset and its unsaved changes.
+![The temporary search scope includes five matching paragraphs and seven ancestors](images/user-guide/search-en.jpg)
 
-![Match rings and temporary search configuration](images/user-guide/search-en.jpg)
+The temporary graph starts with all types and containment enabled. **Refresh graph** reloads data for the original match IDs. Run the search and build the graph again to include new matches. Each new search graph replaces the previous temporary scope.
 
-_The example searches for Graph Theory. Matching nodes and ancestors added for context have different roles._
+If pagination is incomplete or the total changes, narrow the scope or select a single block type and search again. Semantic search, encrypted notebook searches and SQL that cannot paginate reliably are unsupported.
 
-Every supported result page is read. The initial search graph shows all types and enables containment. Rebuild after changing the query; **Refresh graph** only rereads the original matched IDs. Temporary search configurations last for the current session and are replaced by the next search graph, without overwriting ordinary presets.
+## Appearance, positions and export
 
-If pagination is reported as incomplete, do not treat partial results as every match. Check whether search types include container blocks that can return repeated content, narrow the query, and search again. This small example searches document blocks only.
+Open **Graph settings**. By default, node size counts distinct neighbors, so repeated references to one note count as one neighbor. You can also use degree or uniform size. Color nodes by type, notebook or branch. Link width scales separately by relationship type. Containment keeps its base width. Turn off weight scaling to make thin lines easier to follow.
 
-## Adjust the view, export, and recover
+![Display settings for node colors and sizes, label density and links](images/user-guide/appearance-en.jpg)
 
-**Filter → Node display** controls document/block types. A document can represent hidden blocks while its connections remain traceable to their original endpoints. **Hide isolated nodes** affects display without changing the neighborhood/path computation scope.
+| What to keep            | How it works                                                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Filters and groups      | Update or save a preset. Appearance preferences are stored separately on this device.                                                                                     |
+| A temporary arrangement | Drag a node by its circle. Force remembers positions of temporarily filtered nodes for this session.                                                                      |
+| A permanent landmark    | In Force, right-click a node or label and select **Pin position**. Saved pins survive preset changes and restarts in this workspace. Clearing selection keeps them.       |
+| Visible data            | **Export current graph** downloads JSON with visible nodes and links whose endpoints are both visible. This includes dimmed items. Check excerpts and IDs before sharing. |
 
-**Graph settings** adjusts coloring, node size, labels, and force parameters. **Legend** explains current nodes and relationships. Reduce label density for an overview; select nodes for persistent labels and closer inspection.
+## Troubleshooting
 
-By default, size counts each distinct neighboring node once. You can choose degree or uniform size, customize type colors, or color by notebook or branch. Link weights scale widths independently by relationship type. Containment stays at its base width. Turn off **Scale link width by weight** for fixed widths.
+| Symptom                            | First check                                                                                                                                                                              |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A note or block is missing         | Click **Inspect** at the bottom of the filter sidebar. Enter the full ID to trace scope, exclusions, type and visibility. Add a target ID to compare original and displayed connections. |
+| A node with a self-loop disappears | A self-loop alone counts as isolated. Turn off **Hide isolated nodes**. Eligible selected and manually pinned nodes remain visible.                                                      |
+| Recent edits are missing           | Wait for SiYuan to index them and click **Refresh graph**. Open any notice at the lower left to check affected objects, sources and truncation.                                          |
+| Pins failed to load or save        | Retry an initial load. After a failed save, edits remain in the window. Confirming **Reload pins** replaces unsaved changes with the workspace copy.                                     |
+| Graph computation stops            | The engine attempts one automatic recovery after failure or a stall. If the error persists, follow the retry prompt or narrow the scope.                                                 |
 
-**Export current graph** downloads the visible graph as JSON, generating a temporary export file without creating SiYuan notes. **Refresh graph** rereads the workspace after note/index changes.
+Another Graph reads the local index without editing notes or relationship fields. It follows SiYuan's English or Simplified Chinese setting and keeps note and preset names intact. The runtime must support WebAssembly exception handling. Large-graph performance depends on the data, hardware and layout.
 
-| Symptom                                       | First check                                                                                                      |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| A node is missing from graph search           | Notebook, scope, exclusions, and display types. Graph search only searches the current graph.                    |
-| More hops do not reach an outside note        | Expand the scope and enable the required relationships.                                                          |
-| No path or discovery candidate                | Direction and block references. Graph Theory has no outgoing reference here.                                     |
-| Clicking does not replace the starting node   | Clear multi-selection, then select normally.                                                                     |
-| Layers do not arrange / groups do not attract | Layers need a starting node; attraction needs running Force motion and nonzero attraction.                       |
-| Saved rules do not take effect                | Apply drafts before saving.                                                                                      |
-| The graph is empty                            | Existing scope, open notebooks, display types, and exclusions. Use the filter explanation tool to inspect an ID. |
-| A read notice appears at the bottom left      | Check its objects, causes, and sources. Repair source/index issues and refresh; extra hops do not repair reads.  |
+| Feature             | Limits                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Document exclusions | 2,000 rules across both text groups, including up to 128 regexes. 256 characters per rule. 10 seconds for regex matching. |
+| Mention exclusions  | 2,000 phrases and 128 regexes. 256 characters per entry. 10 seconds for regex preparation.                                |
+| Custom sets         | 50 sets per preset, 2,000 rules and 128 regexes in total. 10 seconds for matching.                                        |
+| Search graph        | 500,000 matches, 10,000 pages and two minutes per search.                                                                 |
 
-Acquisition reads the local index without changing note content or relationship fields. Diagnostics report partial reads, truncation, and duplicate block IDs. An incomplete graph is not the full dataset.
-
-## Requirements and limits
-
-Requires desktop SiYuan **3.8.3+** and WebAssembly exception handling (EH). Screenshots were captured in a Windows test workspace running **3.8.6**. The interface follows SiYuan's language, supporting Simplified Chinese and English; note content and custom names are preserved.
-
-| Area                | Current limit                                                                                                                 |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Graph search        | Full match count; 50 results per page.                                                                                        |
-| Document exclusions | 2,000 combined rules, 128 regex rules, 256 characters per entry; background regex matching has a 10-second limit.             |
-| Mention exclusions  | 2,000 phrases, 128 regex rules, 256 characters per entry; regex preparation has a 10-second limit.                            |
-| Custom sets         | 50 sets per preset, 2,000 combined rules, 128 regex rules; matching has a 10-second limit.                                    |
-| Discovery           | 128 starting documents; first 100 candidates. Supporting documents and canvas evidence edges have additional reported limits. |
-| Search graphs       | 500,000 matches, 10,000 pages, or two minutes; incomplete/unsupported results are reported.                                   |
-
-Responsiveness depends on hardware, structure, and settings. Search graphs do not support semantic search, encrypted-notebook search, or SQL that cannot be paged reliably. See the [filtering and projection reference](filtering-pipeline.md) for the processing order.
-
-Project and third-party terms are in [LICENSE](../LICENSE) and [NOTICE](../NOTICE.md). Visualization uses [Cosmograph](https://cosmograph.app/), with attribution preserved on the graph.
+See [filtering and projection](filtering-pipeline.md) for processing order. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE.md) for terms. The graph retains [Cosmograph](https://cosmograph.app/) attribution.

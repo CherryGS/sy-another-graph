@@ -1,62 +1,37 @@
 # Another Graph
 
-Explore SiYuan notes, blocks, and search results in an interactive 2D / 3D graph.
+See which SiYuan notes cite a document, trace a path between two notes, and open the paragraphs behind a link.
 
-[简体中文](README_zh_CN.md) ·
-[User guide](https://github.com/CherryGS/sy-another-graph/blob/master/docs/user-guide.md) ·
-[Mouse & keyboard](https://github.com/CherryGS/sy-another-graph/blob/master/docs/mouse-keyboard.md)
+[简体中文](README_zh_CN.md) · [User guide](https://github.com/CherryGS/sy-another-graph/blob/master/docs/user-guide.md) · [Mouse & keyboard](https://github.com/CherryGS/sy-another-graph/blob/master/docs/mouse-keyboard.md)
 
-_Screenshots below use demonstration notes from the test workspace._
+## Start with one note
 
-## Explore notes and their connections
+Install and enable Another Graph from the marketplace in desktop SiYuan **3.8.3+**. Click the toolbar icon or press **Alt + Shift + G**. You can also choose **View in graph** from the context menu on a document title, a document tree entry or a block.
 
-Explore in **2D or 3D**, Shift-click to select starting nodes, and follow directional neighborhoods or shortest paths.
-Inspect references, containment, database relations, and optional text mentions, with native previews and source evidence.
+In this City Walk example from the test workspace, select **Route Plan** in graph search. The inspector lists outgoing and incoming links. Click **Riverside Trail** to see two references, one for the morning walk and one for the return trip.
 
-![A selected node, its highlighted neighborhood, and relationship details](preview.jpg)
+![Route Plan with three hops highlighted and references listed by direction](preview.jpg)
 
-_Select Graph Theory to highlight its neighbors and inspect the relationships on the right._
+## Trace a path to another note
 
-## Follow the graph in layers
+Route Plan has no direct reference to Old Pier. Expand **Path finder**, enter **Old Pier** and click **Find path**. The shortest path takes two steps through Riverside Trail. If several destinations share a title, use their locations to choose one.
 
-Switch to **Layered** to arrange nodes from left to right by hop distance from the nearest selected node.
-It follows the chosen traversal direction and works in 2D / 3D; neighborhood depth controls highlighting.
+![Two steps from Route Plan through Riverside Trail to Old Pier](screenshots/path.jpg)
 
-![Nodes arranged from left to right in hop layers](screenshots/layered.jpg)
+## Compare starting points
 
-_Graph Theory starts at layer zero; connected notes follow in hop layers._
+**Shift-click** to add starting nodes. Switch to **Layered** to read the graph from left to right by distance from the nearest starting node. Change direction to follow citations or trace them back to their sources.
 
-## Discover related documents
+![Hop layers starting at Route Plan](screenshots/layered.jpg)
 
-**Discover relationships** finds documents that **cite the same material** or are **cited together**.
-Browse ranked candidates and their supporting references, then use **+** to add a candidate to your selection.
+## Choose what to explore
 
-![Related-document candidates and their actual supporting references](screenshots/discovery.jpg)
+- **Focus on a project.** Limit the graph to a notebook, document or block. Preview which nodes and references would disappear if you excluded an archive. Save the filters as a preset.
+- **Start with a keyword.** Choose **Graph all results** in SiYuan search to see matches alongside their ancestors. Return to restore your previous filters.
+- **Organize the view.** Check text mentions against the original prose. Group nodes by community or custom rules and pin positions in the 2D or 3D force layout.
+- **Share a graph.** Export the visible graph as JSON. Check it for excerpts from your notes before sharing.
 
-_SolidJS cites both Graph Theory and Rust WASM, providing the evidence for this co-citation result._
-
-## Filter your scope or start from search
-
-Filter by notebook, document or block, node type, and excluded subtrees; keep frequently used configurations as **named presets**.
-Reorder fixed exclusion steps, inspect each step's affected nodes, and hide empty documents while optionally retaining the ones needed for connections.
-Use **Grouping** to switch between automatic communities and custom sets. Combine ID, title, and regex rules; drag sets to set overlap priority. Each preset saves its own grouping configuration.
-Turn all results from SiYuan native search into a graph, with ancestor context and rings identifying matches.
-
-## Adjust the view and export
-
-Color nodes by type, branch, or notebook. Size them by distinct neighbors or degree, or use one size. Pin positions across presets, inspect overlapping links, and export the visible graph as JSON.
-
-## Get started
-
-1. In desktop SiYuan **3.8.3+**, enable the plugin and click its toolbar icon or press **Alt+Shift+G**.
-2. Start with the default document-reference graph, or use **View in graph** from a document or block context menu.
-3. Open **Filter** to narrow the scope. Select starting nodes, then try **Layered** or **Discover relationships**.
-
-The interface follows SiYuan's language, with Simplified Chinese and English support.
-Graph acquisition reads the local index without editing notes. Large-graph responsiveness depends on the data, hardware, and layout settings.
-
-See the [user guide](https://github.com/CherryGS/sy-another-graph/blob/master/docs/user-guide.md)
-for search behavior, mention exclusions, source diagnostics, runtime requirements, and limits.
+The interface follows SiYuan's English or Simplified Chinese setting. Another Graph reads the local index and leaves your notes unchanged. The [user guide](https://github.com/CherryGS/sy-another-graph/blob/master/docs/user-guide.md) covers the examples, controls and runtime requirements.
 
 ## License and attribution
 

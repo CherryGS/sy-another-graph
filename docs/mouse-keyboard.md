@@ -26,12 +26,21 @@ Selected nodes are starting nodes for neighborhoods, layers, and other explorati
 | Hover a node or selected label            | Show its type, notebook, path, and other available context.                                            |
 | Click a relationship                      | Inspect its actual endpoints without selecting them.                                                   |
 | Click background                          | Clear selection and inspection in ordinary mode; only close inspection in multi-select mode.           |
-| `Shift-double-click` background           | Clear all selected nodes, leave multi-select mode, and release fixed positions.                        |
-| Toolbar **Clear selection**               | Clear selection, inspection, and current exploration; leave multi-select mode.                         |
+| `Shift-double-click` background           | Clear all selected nodes, leave multi-select mode and keep manual pins.                                |
+| Bottom bar **Clear selection**            | Leave multi-select mode and close inspection. The shortest path and manual pins remain.                |
 | Inspector close button                    | Close the details without clearing the selected set.                                                   |
 | Right-click background                    | Dismiss the node menu; no node operations appear.                                                      |
 
 After entering multi-select mode, ordinary clicks only change inspection even when one selected node remains. Clear selection before returning to ordinary single selection.
+
+## Paths, overlapping links and pins
+
+| Action                                     | Result                                                                                                   |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Hover overlapping links, then click        | Separate the links and inspect the pair by direction and relationship type. Close details to release it. |
+| Open **Path finder** in the node inspector | Enter an exact title or ID and click **Find path**. Choose a destination if titles repeat.               |
+| Click **×** next to the path length        | Clear the path while keeping starting nodes selected.                                                    |
+| Right-click a node or label in Force       | Choose **Pin position** or **Unpin position**. A manual pin does not select a starting node.             |
 
 ## Move the graph in 2D and 3D
 
@@ -49,7 +58,7 @@ After entering multi-select mode, ordinary clicks only change inspection even wh
 | **Rearrange layers and fit**                            | Restore layered positions and fit the graph.                   | Same.                                         |
 | Pause/resume control                                    | Stop/resume Force motion.                                      | Same.                                         |
 
-Background double-click also follows the normal background selection rules. Shift-double-click clears selection rather than zooming out. During a group drag, the camera stays still and wheel zoom is temporarily disabled. Selected nodes remain fixed after dragging; clearing selection releases them.
+Background double-click also follows the normal background selection rules. Shift-double-click clears selection rather than zooming out. During a group drag, the camera stays still and wheel zoom is temporarily disabled. Selected nodes remain fixed after dragging; clearing selection releases only temporary pins.
 
 Start an ordinary node drag from its **circle**. Persistent selected labels support Shift-drag. Ordinary labels are not handles for panning the camera.
 
@@ -74,31 +83,32 @@ Graph search locates nodes without replacing the graph with its results. [Native
 
 ## Filters and presets
 
-| Action                                                  | Result                                                                                            |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| **Filter: current preset name**                         | Open the current filter editor.                                                                   |
-| Chevron next to Filter                                  | Open the preset chooser. Choose a preset to apply it, or use its edit/copy/rename/delete actions. |
-| Click a sidebar category                                | Open Scope, Document exclusions, Relationships, Text mentions, Grouping, or Node display.         |
-| Click the active category / collapse control            | Collapse content to the rail, keeping drafts.                                                     |
-| `↑ / ↓` or `Home / End` on the category rail            | Move focus; `Enter / Space` opens or collapses the category.                                      |
-| Back at the top of the rail                             | Return to the preset chooser.                                                                     |
-| Close at the bottom / `Esc` in the editor               | Close and return focus to the toolbar. An upper dialog/menu handles Escape first.                 |
-| Interact with the graph while the editor is open        | Keep the editor open and continue graph exploration.                                              |
-| `Enter` in an exclusion textarea                        | Add a line; do not apply or submit.                                                               |
-| **Apply exclusions**                                    | Apply valid drafts; both document-exclusion text fields apply together.                           |
-| Click an exclusion step's title                         | Expand/collapse its rules or settings, keeping drafts.                                            |
-| Drag a step handle / `↑ / ↓` on the handle              | Change execution order. Drag commits on release; keyboard changes apply immediately.              |
-| Change an exclusion enabled/connection-retention switch | Recompute immediately. Save the preset to persist it; text drafts still need applying.            |
-| **View details** on a step                              | Inspect removed/retained nodes; search, page, copy IDs, open sources, or locate a visible node.   |
-| **Applied exclusions: relation impact**                 | Compare removed and added mentions on demand. Closing details stops and releases the comparison.  |
-| **Update preset / Save as preset**                      | Save applied filters and grouping; do not apply drafts automatically.                             |
-| Click a custom set's title                              | Expand/collapse its name and rules, keeping drafts.                                               |
-| Drag a set handle                                       | Change overlap priority; the top matching enabled set owns a node. Commit on release.             |
-| `↑ / ↓` on a set handle                                 | Move the set one position and update priority immediately.                                        |
-| **Apply set**                                           | Apply its name and rules. Save the preset to persist them.                                        |
-| Change a set's enabled switch                           | Reassign ownership in the existing order.                                                         |
-| `Enter` in a naming dialog                              | Save; `Esc` or Cancel exits. Cancellation is disabled while saving.                               |
-| Wheel over a panel, list, or inspector                  | Scroll that region without zooming the graph.                                                     |
+| Action                                                  | Result                                                                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Filter: current preset name**                         | Open the current filter editor.                                                                                      |
+| Chevron next to Filter                                  | Open the preset chooser. Choose a preset to apply it, or use its edit/copy/rename/delete actions.                    |
+| Click a sidebar category                                | Open Scope, Document exclusions, Relationships, Text mentions, Grouping, or Node display.                            |
+| Click the active category / collapse control            | Collapse content to the rail, keeping drafts.                                                                        |
+| `↑ / ↓` or `Home / End` on the category rail            | Move focus; `Enter / Space` opens or collapses the category.                                                         |
+| Back at the top of the rail                             | Return to the preset chooser.                                                                                        |
+| Close at the bottom / `Esc` in the editor               | Close and return focus to the toolbar. An upper dialog/menu handles Escape first.                                    |
+| Interact with the graph while the editor is open        | Keep the editor open and continue graph exploration.                                                                 |
+| `Enter` in an exclusion textarea                        | Add a line; do not apply or submit.                                                                                  |
+| **Apply exclusions**                                    | Apply valid drafts; both document-exclusion text fields apply together.                                              |
+| Click an exclusion step's title                         | Expand/collapse its rules or settings, keeping drafts.                                                               |
+| Drag a step handle / `↑ / ↓` on the handle              | Change execution order. Drag commits on release; keyboard changes apply immediately.                                 |
+| Change an exclusion enabled/connection-retention switch | Recompute immediately. Save the preset to persist it; text drafts still need applying.                               |
+| **Compare all steps**                                   | Compare the whole draft with the graph before document exclusions, including lost records and newly hidden isolates. |
+| **View details** on a step                              | Inspect removed/retained nodes; search, page, copy IDs, open sources, or locate a visible node.                      |
+| **Applied exclusions: relation impact**                 | Compare removed and added mentions on demand. Closing details stops and releases the comparison.                     |
+| **Update preset / Save as preset**                      | Save applied filters and grouping; do not apply drafts automatically.                                                |
+| Click a custom set's title                              | Expand/collapse its name and rules, keeping drafts.                                                                  |
+| Drag a set handle                                       | Change overlap priority; the top matching enabled set owns a node. Commit on release.                                |
+| `↑ / ↓` on a set handle                                 | Move the set one position and update priority immediately.                                                           |
+| **Apply set**                                           | Apply its name and rules. Save the preset to persist them.                                                           |
+| Change a set's enabled switch                           | Reassign ownership in the existing order.                                                                            |
+| `Enter` in a naming dialog                              | Save; `Esc` or Cancel exits. Cancellation is disabled while saving.                                                  |
+| Wheel over a panel, list, or inspector                  | Scroll that region without zooming the graph.                                                                        |
 
 Dots and **Not applied** identify drafts. Category changes and collapsing preserve them. Close, Back, and Escape offer **Continue editing** or **Discard drafts and exit** if needed. Escape inside that prompt keeps the drafts. Applied but unsaved changes remain and are marked **Preset not saved**.
 

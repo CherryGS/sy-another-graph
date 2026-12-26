@@ -114,7 +114,7 @@ selected tools, and the surface color for input fields and row hover.
 ### Graph semantics
 
 The renderer receives the resolved background color. Preserve the separate
-cyan selection, amber discovery and search highlights in both themes.
+selection, shortest path and search highlights in both themes.
 Node palettes live in `src/workbench/presentation/palette.ts` and
 `node-colors.ts`. Keep the renderer attribution visible beside inspection.
 

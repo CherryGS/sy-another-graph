@@ -34,9 +34,9 @@ must remain tied to measured workloads, hardware and settings.
   results, with structural ancestor context for search graphs.
 - Users select starting nodes, explore directional neighborhoods and paths,
   inspect nodes/edges, adjust filters and save named filter presets.
-- Optional layered layouts, grouping and related-document discovery support
+- Optional layered layouts and grouping support
   exploration without replacing selection or source evidence.
-- The configured demonstration workspace is `E:/Data/SYTest`, served on port 6806. Public screenshots use demonstration notes, never personal note content.
+- The configured demonstration workspace is `E:/Data/SYTest`. Public screenshots use demonstration notes, never personal note content.
 - The interface supports Simplified Chinese and English and follows SiYuan's
   language. Note content and user-authored names remain intact.
 
@@ -50,14 +50,14 @@ must remain tied to measured workloads, hardware and settings.
 - Acquire notes read-only. Keep runtime resources local, escape graph labels,
   preserve vendor attribution and retain the iframe network policy.
 - Preserve distinctions between chosen nodes, inspected nodes, neighborhoods,
-  discovery highlights and original search matches.
+  shortest paths and original search matches.
 - Keep inspectors overlaid on the graph rather than resizing the graph viewport.
 - Report acquisition issues, truncation and unsupported runtime capabilities
   explicitly, with inspectable diagnostic context.
 - Start ordinary new filter configurations with documents only, containment off
   and text mentions off; search graphs use an independent temporary preset.
-- Insights and browser-local Saved Views are excluded. Additional discovery,
-  folding and multi-view ideas are not automatically authorized features.
+- Insights and browser-local Saved Views are excluded. Relationship discovery is
+  disabled pending redesign. Folding and multi-view ideas remain out of scope.
 - Existing implementation uses React, TanStack Router, Tailwind CSS, Base UI/shadcn
   primitives, Cosmograph, local DuckDB and a Rust graph-core crate.
 
@@ -77,7 +77,7 @@ must remain tied to measured workloads, hardware and settings.
 - Feature/workflow guidance: `../../docs/user-guide.md` and its Chinese version;
   keyboard/mouse guidance: `../../docs/mouse-keyboard_zh_CN.md`.
 - Current public demonstration captures: `public/preview.jpg`,
-  `public/screenshots/layered.jpg` and `public/screenshots/discovery.jpg`.
+  `public/screenshots/layered.jpg` and `public/screenshots/path.jpg`.
 - Runtime boundaries and build/deployment rules: `../../rules/implementation.md`.
 - Historical UI review: `../../project-doc/report-ui.md`; its recommendations
   require checking against current source and rendered UI.
