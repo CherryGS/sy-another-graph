@@ -48,6 +48,7 @@ describe("mentions inside projected native scope", () => {
     );
     expect(graph.nodes.map((node) => node.id)).toEqual(["01", "a"]);
     expect(graph.edges).toHaveLength(1);
+    expect(mentionScope(source, graph).explicitPairs).toEqual([[1, 0]]);
   });
 
   it("does not treat a display-only owning document as an eligible source or target", () => {

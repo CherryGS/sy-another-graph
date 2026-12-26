@@ -250,6 +250,24 @@ describe("cached text mention graph", () => {
     expect(index.progress.scanned).toBe(2);
   });
 
+  it("counts only retained ambiguous edges and suppresses normalized block and root names", async () => {
+    const blocks = [
+      doc("a", "Ｒoot"),
+      doc("b", "Root"),
+      doc("c", "Local"),
+      doc("d", "Shared"),
+      doc("e", "Shared"),
+      paragraph("p", "a", "root local shared shared", '{: alias="LOCAL"}'),
+    ];
+    const index = await indexOf(blocks, { edges: 1 });
+    const result = await index.query(scopeOf(blocks), "all", [], controller().signal);
+    expect(result).toMatchObject({
+      truncated: true,
+      ambiguousEdges: 1,
+      edges: [{ source: 5, target: 3, weight: 2, ambiguous: true }],
+    });
+  });
+
   it("filters both source and target before resolving ambiguous and overlapping names", async () => {
     const blocks = [
       doc("a", "Source"),

@@ -16,12 +16,10 @@ export function mentionScope(data: GraphLike, graph: CurrentGraph): MentionScope
     if (source && isBlock(source) && node)
       entries.push({ id, displayId: node.id, index: node.index });
   }
-  return {
-    entries,
-    explicitPairs: graph.edges
-      .filter((edge) => edge.kind === "reference")
-      .map((edge) => [edge.source, edge.target]),
-  };
+  const explicitPairs: [number, number][] = [];
+  for (const edge of graph.edges)
+    if (edge.kind === "reference") explicitPairs.push([edge.source, edge.target]);
+  return { entries, explicitPairs };
 }
 
 /** Attach derived edges after scope/projection, without changing eligible nodes. */

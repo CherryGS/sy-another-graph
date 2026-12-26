@@ -27,6 +27,12 @@ interface KeywordTarget {
   id: string;
   name: string;
 }
+function indexById<T extends { id: string }>(items: readonly T[]) {
+  const index = new Map<string, T>();
+  for (const item of items) index.set(item.id, item);
+  return index;
+}
+
 const PROSE_TYPES = new Set(["p", "h", "t"]);
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -34,7 +40,7 @@ const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
  * matches; vocabulary changes invalidate matches, never source identities. */
 export class MentionIndex {
   private blocks = new Map<string, MentionBlock>();
-  private names = new Map<string, string[]>();
+  private names = new Map<string, Set<string>>();
   private targets = new Map<string, KeywordTarget[]>();
   private sources: MentionBlock[] = [];
   private roots = new Map<string, string[]>();
@@ -57,7 +63,7 @@ export class MentionIndex {
     excludedPatterns: readonly string[] = [],
   ): void {
     this.ready = false;
-    this.blocks = new Map(blocks.map((block) => [block.id, block]));
+    this.blocks = indexById(blocks);
     if (this.blocks.size !== blocks.length)
       throw new MessageError(msg("text.theTextIndexContainsDuplicateSourceBlockIds"));
     this.names = new Map();
@@ -72,7 +78,6 @@ export class MentionIndex {
     const rawTexts = new Set<string>();
     for (const block of blocks) {
       const names = nativeNames(block.title, block.ial);
-      this.names.set(block.id, names.map(normalizeKeyword));
       const blockKeywords = new Set<string>();
       for (const name of names) {
         const keyword = normalizeKeyword(name);
@@ -99,6 +104,7 @@ export class MentionIndex {
         }
         targets.push({ id: block.id, name });
       }
+      if (blockKeywords.size) this.names.set(block.id, blockKeywords);
       if (!PROSE_TYPES.has(block.type)) continue;
       this.sources.push(block);
       const members = this.roots.get(block.rootId) ?? [];
@@ -196,13 +202,20 @@ export class MentionIndex {
     signal: AbortSignal,
   ): Promise<MentionResult> {
     signal.throwIfAborted();
-    const result: MentionResult = { edges: [], truncated: false, ambiguousEdges: 0 };
-    if (mode === "off" || (mode === "selected" && !chosenIds.length)) return result;
-    const eligible = new Map(scope.entries.map((entry) => [entry.id, entry]));
+    if (mode === "off" || (mode === "selected" && !chosenIds.length))
+      return { edges: [], truncated: false, ambiguousEdges: 0 };
+    const eligible = indexById(scope.entries);
     const chosen = new Set(chosenIds);
-    const explicit = new Set(scope.explicitPairs.map(([from, to]) => `${from}:${to}`));
+    const explicit = new Set<string>();
+    for (const [from, to] of scope.explicitPairs) explicit.add(`${from}:${to}`);
     const targets = new Map<string, KeywordTarget[]>();
     const grouped = new Map<string, GraphEdge>();
+    const finish = (truncated: boolean): MentionResult => {
+      const edges = [...grouped.values()];
+      let ambiguousEdges = 0;
+      for (const edge of edges) if (edge.ambiguous) ambiguousEdges++;
+      return { edges, truncated, ambiguousEdges };
+    };
     const touches = (id: string) => {
       const entry = eligible.get(id);
       return (
@@ -212,15 +225,15 @@ export class MentionIndex {
     let sliceStarted = performance.now();
     for (let offset = 0; offset < scope.entries.length; offset += 512) {
       signal.throwIfAborted();
-      for (const source of scope.entries.slice(offset, offset + 512)) {
+      const end = Math.min(offset + 512, scope.entries.length);
+      for (let i = offset; i < end; i++) {
+        const source = scope.entries[i];
         const block = this.blocks.get(source.id);
         if (!block || !this.indexed.has(block.id) || block.markdown === null) continue;
         const text = this.cache.get(block.markdown);
         if (!text || text.signature !== this.signature) continue;
-        const selfNames = new Set([
-          ...(this.names.get(block.id) ?? []),
-          ...(this.names.get(block.rootId) ?? []),
-        ]);
+        const ownNames = this.names.get(block.id);
+        const rootNames = this.names.get(block.rootId);
         const sourceChosen = mode === "all" || touches(source.id);
         const accepted = new Map<
           string,
@@ -229,7 +242,17 @@ export class MentionIndex {
         let acceptedEnd = -1;
         for (const hit of text.hits) {
           if (hit.start < acceptedEnd) continue;
-          if (selfNames.has(hit.keyword)) continue;
+          if (ownNames?.has(hit.keyword) || rootNames?.has(hit.keyword)) continue;
+          // Keep the original spelling for evidence, including full-width characters.
+          const spelling =
+            Array.from(hit.keyword).length === 1 ? text.prose.slice(hit.start, hit.end) : "";
+          const hitKey = JSON.stringify([hit.keyword, spelling]);
+          const existing = accepted.get(hitKey);
+          if (existing) {
+            existing.count++;
+            acceptedEnd = hit.end;
+            continue;
+          }
           let candidates = targets.get(hit.keyword);
           if (!candidates) {
             candidates = (this.targets.get(hit.keyword) ?? []).filter((target) =>
@@ -239,27 +262,17 @@ export class MentionIndex {
           }
           // Single-character names use exact case and the matcher's two-sided
           // boundary rule. This avoids folding every article "a" into a title "A".
-          const single = Array.from(hit.keyword).length === 1;
-          const matching = single
-            ? candidates.filter(
-                (target) =>
-                  target.name.normalize("NFKC") ===
-                  text.prose.slice(hit.start, hit.end).normalize("NFKC"),
-              )
-            : candidates;
-          if (!matching.length) continue;
+          if (spelling) {
+            const exact = spelling.normalize("NFKC");
+            candidates = candidates.filter((target) => target.name.normalize("NFKC") === exact);
+          }
+          if (!candidates.length) continue;
           // Resolve overlaps against scope before applying the selected/all view.
           acceptedEnd = hit.end;
-          const hitKey = JSON.stringify([
-            hit.keyword,
-            single ? text.prose.slice(hit.start, hit.end) : "",
-          ]);
-          const existing = accepted.get(hitKey);
-          if (existing) existing.count++;
-          else accepted.set(hitKey, { hit, count: 1, candidates: matching });
+          accepted.set(hitKey, { hit, count: 1, candidates });
         }
-        for (const { hit, count, candidates: matching } of accepted.values()) {
-          for (const candidate of matching) {
+        for (const { hit, count, candidates } of accepted.values()) {
+          for (const candidate of candidates) {
             if (
               candidate.id === source.id ||
               candidate.id === block.rootId ||
@@ -272,12 +285,7 @@ export class MentionIndex {
             if (explicit.has(key)) continue;
             let edge = grouped.get(key);
             if (!edge) {
-              if (grouped.size >= this.limits.edges) {
-                result.truncated = true;
-                result.edges = [...grouped.values()];
-                result.ambiguousEdges = result.edges.filter((edge) => edge.ambiguous).length;
-                return result;
-              }
+              if (grouped.size >= this.limits.edges) return finish(true);
               edge = {
                 source: source.index,
                 target: target.index,
@@ -288,14 +296,14 @@ export class MentionIndex {
               grouped.set(key, edge);
             }
             edge.weight += count;
-            if (matching.length > 1) edge.ambiguous = true;
+            if (candidates.length > 1) edge.ambiguous = true;
             if (edge.provenance!.length < this.limits.provenancePerEdge) {
               const provenance: GraphProvenance = {
                 sourceId: source.id,
                 targetId: candidate.id,
                 kind: "text-mention",
                 weight: count,
-                mention: evidence(text.prose, hit, candidate.name, matching.length),
+                mention: evidence(text.prose, hit, candidate.name, candidates.length),
               };
               edge.provenance!.push(provenance);
             } else edge.omittedProvenance = (edge.omittedProvenance ?? 0) + 1;
@@ -309,9 +317,7 @@ export class MentionIndex {
       }
     }
     signal.throwIfAborted();
-    result.edges = [...grouped.values()];
-    result.ambiguousEdges = result.edges.filter((edge) => edge.ambiguous).length;
-    return result;
+    return finish(false);
   }
 }
 
