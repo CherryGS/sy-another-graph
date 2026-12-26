@@ -32,6 +32,7 @@ import { DragLabelGuard } from "./drag-label-guard";
 import { CanvasGestures } from "./canvas-gestures";
 import { ChosenLabels } from "./chosen-labels";
 import { LinkOverlay, type LinkOverlayHandle } from "./LinkOverlay";
+import { LayerBands } from "./LayerBands";
 import { overlayGeometry } from "./overlay-geometry";
 import { CommunityBackground } from "./community-background";
 import { layoutGroupingConfig, renderCommunityPartition } from "./community-layout";
@@ -141,6 +142,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
   } = props;
   const container = useRef<HTMLDivElement>(null);
   const links = useRef<LinkOverlayHandle>(null);
+  const bands = useRef<() => void>(null);
   const [geometry, setGeometry] = useState<ReturnType<typeof overlayGeometry> | null>(null);
   const communityCanvas = useRef<HTMLCanvasElement>(null);
   const communityBackground = useRef<CommunityBackground | null>(null);
@@ -183,17 +185,24 @@ export function CosmographCanvas(props: GraphCanvasProps) {
   );
   const [ready, setReady] = useState<{ input: typeof input; graph: PreparedGraph } | null>(null);
   const prepared = ready?.input === input ? ready.graph : null;
-  const coordinates = useMemo(
+  // Sample aspect at placement time. Resizing or toggling selection must not erase drags.
+  const layered = useMemo(
     () =>
       settings.layoutMode === "layered" && props.layers?.graph === props.analysisGraph
-        ? layerCoordinates(nodes, props.layers, settings.dimensions)
+        ? {
+            ...layerCoordinates(nodes, props.layers, settings.dimensions, geometry?.aspect),
+            request: props.relayoutRequest,
+          }
         : undefined,
-    [nodes, props.layers, props.analysisGraph, settings.layoutMode, settings.dimensions],
-  );
-  // A fresh layout identity reapplies the cached coordinates after a manual drag.
-  const layered = useMemo(
-    () => coordinates && { ...coordinates, request: props.relayoutRequest },
-    [coordinates, props.relayoutRequest],
+    [
+      nodes,
+      props.layers,
+      props.analysisGraph,
+      settings.layoutMode,
+      settings.dimensions,
+      geometry,
+      props.relayoutRequest,
+    ],
   );
   const grouping = props.grouping;
   const groupingEnabled = !!grouping && grouping.mode !== "off";
@@ -380,11 +389,13 @@ export function CosmographCanvas(props: GraphCanvasProps) {
           onSimulationPause: refreshStoppedLabels,
           onSimulationEnd: refreshStoppedLabels,
           onZoom: () => {
+            bands.current?.();
             links.current?.refresh(true);
             labels?.refresh("projection");
             background?.refresh("projection");
           },
           onResize: () => {
+            bands.current?.();
             links.current?.refresh(true);
             labels?.refresh("projection");
             background?.refresh("projection");
@@ -402,7 +413,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         };
         interactiveConfig.current = base;
         const graph = new Cosmograph(element, base, database);
-        overlays = overlayGeometry(graph);
+        overlays = overlayGeometry(graph, element);
         setGeometry(overlays);
         owned = new RendererSession(
           graph,
@@ -777,6 +788,9 @@ export function CosmographCanvas(props: GraphCanvasProps) {
       }}
       onPointerLeave={() => setHovered(null)}
     >
+      {geometry && session && visible && !loading && !visibleError && !!layered?.bands.length && (
+        <LayerBands ref={bands} bands={layered.bands} geometry={geometry} extent={session.extent} />
+      )}
       <canvas
         ref={communityCanvas}
         className="ag-canvas__community-background"
@@ -800,6 +814,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
             geometry={geometry}
             data={prepared}
             routeIds={props.routeIds}
+            chosenIds={showLinks && settings.layoutMode === "layered" ? chosenIds : undefined}
             routeDirection={props.routeDirection}
             locked={props.inspectedEdge}
             inspect={props.onInspectEdge}

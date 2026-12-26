@@ -1570,6 +1570,30 @@ describe("force continuity", () => {
     expect([...h.graph.getPointPositions({ dimensions: 3 })]).toEqual([100, 110, 50, 120, 130, 51]);
     await h.session.dispose();
   });
+  it("preserves dragged layers during selection and fits only after new origins are ready", async () => {
+    const h = harness(),
+      rows = data();
+    const config = { spaceDimensions: 2 as const, enableSimulation: false };
+    const layout = {
+      dimensions: 2 as const,
+      positions: new Float32Array([120, 240, 360, 480]),
+      request: 0,
+    };
+    await h.session.update(rows, config, layout);
+    flushScheduledFrames(h);
+    h.fits.mockClear();
+    h.graph.setPointPositions(new Float32Array([40, 50, 60, 70]), { dimensions: 2 });
+    h.session.controls("a", true, ["a", "b"], ["a", "b"]);
+    await h.session.update(rows, config, layout);
+    await h.session.update(rows, config);
+    flushScheduledFrames(h);
+    expect([...h.graph.getPointPositions()]).toEqual([40, 50, 60, 70]);
+    expect(h.fits).not.toHaveBeenCalled();
+    await h.session.update(rows, config, { ...layout, request: 1 });
+    flushScheduledFrames(h);
+    expect(h.fits).toHaveBeenCalledOnce();
+    await h.session.dispose();
+  });
   it("keeps independent cameras, latent depth, force pause and layered placement", async () => {
     const h = harness(),
       rows = data();

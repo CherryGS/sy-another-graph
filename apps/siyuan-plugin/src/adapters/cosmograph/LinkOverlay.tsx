@@ -5,7 +5,7 @@ import type { GraphDirection } from "../../application/sessions/graph-engine";
 import { EDGE_KIND_LABELS } from "../../workbench/presentation/graph-labels";
 import { pointAt, projectPosition, type AsyncPointGeometry } from "./geometry";
 import type { PreparedGraph } from "./prepare-graph";
-import { overlayStrokes, strokePath } from "./link-overlay-geometry";
+import { chosenStrokes, overlayStrokes, strokePath } from "./link-overlay-geometry";
 
 export interface LinkOverlayHandle {
   hover(edge?: GraphEdge): void;
@@ -16,6 +16,7 @@ interface Props {
   ref: Ref<LinkOverlayHandle>;
   geometry: AsyncPointGeometry;
   data: PreparedGraph;
+  chosenIds?: readonly string[];
   routeIds?: readonly string[] | null;
   routeDirection?: GraphDirection;
   locked?: GraphEdge | null;
@@ -27,6 +28,7 @@ export function LinkOverlay({
   ref,
   geometry,
   data,
+  chosenIds,
   routeIds,
   routeDirection,
   locked,
@@ -34,12 +36,14 @@ export function LinkOverlay({
   close,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
+  const accents = useRef<SVGPathElement>(null);
   const [preview, setPreview] = useState<{ data: PreparedGraph; edge: GraphEdge } | null>(null);
   if (preview && (preview.data !== data || locked)) setPreview(null);
   const timer = useRef<number | undefined>(undefined);
   const refresh = useRef<(projectionOnly?: boolean) => void>(() => {});
   const pair = locked ?? (preview?.data === data ? preview.edge : null);
   const graph = useMemo(() => ({ nodes: data.indexToNode, edges: data.indexToEdge }), [data]);
+  const chosen = useMemo(() => chosenStrokes(graph, chosenIds), [graph, chosenIds]);
   const strokes = useMemo(
     () => overlayStrokes(graph, routeIds, pair, routeDirection),
     [graph, routeIds, pair, routeDirection],
@@ -71,11 +75,11 @@ export function LinkOverlay({
   }, [data, locked]);
 
   useLayoutEffect(() => {
-    if (!strokes.length || !svg.current) return;
+    if ((!strokes.length && !chosen.length) || !svg.current) return;
     const abort = new AbortController();
     const lookup = getGraphLookups(graph);
     const paths = Array.from(svg.current.querySelectorAll("path"));
-    const lines = strokes.map(({ a, b, bend }, i) => ({
+    const lines = [...strokes, ...chosen].map(({ a, b, bend }, i) => ({
       from: data.idToIndex.get(lookup.byIndex.get(a)!.id)!,
       to: data.idToIndex.get(lookup.byIndex.get(b)!.id)!,
       bend,
@@ -89,6 +93,7 @@ export function LinkOverlay({
       nextRead = 0;
     const points = new Map<number, ReturnType<typeof pointAt>>();
     const draw = () => {
+      let accentPath = "";
       for (const line of lines) {
         const a = points.get(line.from),
           b = points.get(line.to);
@@ -103,11 +108,12 @@ export function LinkOverlay({
             ) + 2
           );
         };
-        line.path.setAttribute(
-          "d",
-          p && q ? strokePath(p, q, line.bend, radius(line.from), radius(line.to)) : "",
-        );
+        const d =
+          p && q ? strokePath(p, q, line.bend, radius(line.from), radius(line.to), !line.path) : "";
+        if (line.path) line.path.setAttribute("d", d);
+        else accentPath += d;
       }
+      accents.current?.setAttribute("d", accentPath);
     };
     const schedule = (projectionOnly = false) => {
       if (abort.signal.aborted) return;
@@ -162,36 +168,43 @@ export function LinkOverlay({
       cancelAnimationFrame(frame);
       refresh.current = () => {};
     };
-  }, [strokes, geometry, data, graph]);
-  if (!strokes.length) return null;
+  }, [strokes, chosen, geometry, data, graph]);
+  if (!strokes.length && !chosen.length) return null;
   const byIndex = getGraphLookups(graph).byIndex;
   return (
-    <svg className="ag-link-overlay" ref={svg}>
-      {strokes.map(({ edge, route, relationships }, i) => (
-        <path
-          key={i}
-          data-route={route}
-          data-current={edge === pair}
-          onPointerEnter={() => {
-            window.clearTimeout(timer.current);
-            if (route) hover(edge);
-          }}
-          onPointerLeave={() => hover()}
-          onClick={(event) => {
-            event.stopPropagation();
-            inspect(edge);
-          }}
-        >
-          <title>
-            {relationships
-              .map(
-                (item) =>
-                  `${byIndex.get(item.source)?.label} → ${byIndex.get(item.target)?.label} · ${EDGE_KIND_LABELS[item.kind]} × ${item.weight}`,
-              )
-              .join("\n")}
-          </title>
-        </path>
-      ))}
-    </svg>
+    <>
+      {!!chosen.length && (
+        <svg className="ag-chosen-links" aria-hidden="true">
+          <path ref={accents} />
+        </svg>
+      )}
+      <svg className="ag-link-overlay" ref={svg}>
+        {strokes.map(({ edge, route, relationships }, i) => (
+          <path
+            key={i}
+            data-route={route}
+            data-current={edge === pair}
+            onPointerEnter={() => {
+              window.clearTimeout(timer.current);
+              if (route) hover(edge);
+            }}
+            onPointerLeave={() => hover()}
+            onClick={(event) => {
+              event.stopPropagation();
+              inspect(edge);
+            }}
+          >
+            <title>
+              {relationships
+                .map(
+                  (item) =>
+                    `${byIndex.get(item.source)?.label} → ${byIndex.get(item.target)?.label} · ${EDGE_KIND_LABELS[item.kind]} × ${item.weight}`,
+                )
+                .join("\n")}
+            </title>
+          </path>
+        ))}
+      </svg>
+    </>
   );
 }

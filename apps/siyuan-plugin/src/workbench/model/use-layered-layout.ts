@@ -15,8 +15,29 @@ export function useLayeredLayout(
   direction: GraphDirection,
   waiting: boolean,
   engineError = "",
+  multiple = false,
+  rearrange = 0,
 ) {
-  const chosenKey = JSON.stringify([...chosenIds].sort());
+  // Shift edits the live neighborhood, including when only one choice remains.
+  // Adopt new origins synchronously so an old query cannot replace a newer layout.
+  const [origins, setOrigins] = useState({ ids: chosenIds, rearrange, enabled });
+  const keep =
+    enabled &&
+    origins.enabled &&
+    multiple &&
+    chosenIds.length > 0 &&
+    origins.ids.length > 0 &&
+    origins.rearrange === rearrange;
+  const retained = keep ? origins.ids.filter((id) => !graph || graph.eligibleIds.has(id)) : [];
+  const ids = retained.length ? retained : chosenIds;
+  if (
+    origins.enabled !== enabled ||
+    origins.rearrange !== rearrange ||
+    ids.length !== origins.ids.length ||
+    ids.some((id, i) => id !== origins.ids[i])
+  )
+    setOrigins({ ids, rearrange, enabled });
+  const chosenKey = JSON.stringify([...ids].sort());
   const [queries] = useState(() => new LatestQuery<Uint32Array>());
   const input = useMemo(
     () => ({ graph, loaded, enabled, chosenKey, direction }),

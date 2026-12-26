@@ -374,6 +374,48 @@ it("runs the latest layer request only and drops queued work on disable", async 
   expect(hook.result.current.pending).toBe(false);
 });
 
+it("keeps hop origins on Shift toggles and promotes the entire selection on rearrange", async () => {
+  const g = graph();
+  g.eligibleIds = new Set(["a", "b", "c"]);
+  const distances = vi.fn().mockResolvedValue(Uint32Array.of(0, 1, 2));
+  const loaded = {
+    graph: g,
+    topology: numericTopology(g),
+    engine: { distances, neighborhood: vi.fn(), shortestPath: vi.fn() },
+  };
+  const initialProps = { ids: ["a"], multiple: false, request: 0, out: false, enabled: true };
+  const hook = renderHook(
+    ({ ids, multiple, request, out, enabled }) =>
+      useLayeredLayout(g, loaded, enabled, ids, out ? "out" : "both", false, "", multiple, request),
+    { initialProps },
+  );
+  await act(async () => {});
+  const first = hook.result.current.layers;
+  const multi = { ...initialProps, ids: ["a", "c"], multiple: true };
+  hook.rerender(multi);
+  hook.rerender({ ...multi, ids: ["c"] });
+  expect(hook.result.current.layers).toBe(first);
+  expect(first?.distanceById.get("c")).toBe(2);
+  expect(distances).toHaveBeenCalledOnce();
+  hook.rerender({ ...multi, out: true });
+  await act(async () => {});
+  expect(distances).toHaveBeenLastCalledWith([0], "out", expect.any(Function));
+  distances.mockResolvedValue(Uint32Array.of(0, 1, 0));
+  hook.rerender({ ...multi, request: 1 });
+  await act(async () => {});
+  expect(distances).toHaveBeenLastCalledWith([0, 2], "both", expect.any(Function));
+  expect(hook.result.current.layers?.distanceById.get("c")).toBe(0);
+  hook.rerender({ ...multi, request: 1, ids: [], multiple: false });
+  expect(hook.result.current.layers).toBeUndefined();
+  hook.rerender({ ...multi, request: 1, ids: ["b"] });
+  await act(async () => {});
+  expect(distances).toHaveBeenLastCalledWith([1], "both", expect.any(Function));
+  hook.rerender({ ...multi, request: 1, enabled: false });
+  hook.rerender({ ...multi, request: 1 });
+  await act(async () => {});
+  expect(distances).toHaveBeenLastCalledWith([0, 2], "both", expect.any(Function));
+});
+
 it("keeps finished layer results through a refresh with unchanged inputs", async () => {
   const g = graph();
   const distances = vi.fn().mockResolvedValue(Uint32Array.of(0, 1, 2));

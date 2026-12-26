@@ -41,7 +41,9 @@ Click a node to see incoming and outgoing links in the inspector. Select a linke
 
 - **Force** supports 2D and 3D. Drag nodes to reposition them. Right-click a node and select **Pin position** to keep its position across presets and restarts in the same workspace.
 - **Grouping** detects communities from connections or uses custom sets defined by ID, title or regular expression. The force layout draws members of each group together. In 2D, you can also display group regions.
-- **Layered** places starting nodes in layer zero and arranges the rest from left to right by the fewest hops from any starting node. Unreachable nodes appear separately on the right.
+- **Layered** arranges nodes from left to right by the fewest hops from any starting node. In 2D, crowded layers wrap into columns within a band labeled with the hop count. Unreachable nodes appear separately on the right.
+
+**Shift-click** nodes to trace their direct connections in Layered mode. Positions and hop counts stay fixed while the links between selected nodes brighten. Click **Rearrange layers and fit** in the bottom right to use all selected nodes as layer zero.
 
 ![Layered layout showing distance from the starting node in hops](screenshots/layered.jpg)
 

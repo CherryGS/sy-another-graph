@@ -14,7 +14,7 @@ function cancelled() {
 /** One owner per renderer. Cosmos shares a GPU capture but copies its output
  * per caller. Our overlays only read the returned coordinates, so they can
  * also share that array. Never retain a completed frame for the next read. */
-export function overlayGeometry(graph: AsyncPointGeometry) {
+export function overlayGeometry(graph: AsyncPointGeometry, container?: HTMLElement) {
   let pending: Capture | undefined;
   let disposed = false;
 
@@ -87,6 +87,11 @@ export function overlayGeometry(graph: AsyncPointGeometry) {
   };
 
   return {
+    get aspect() {
+      return container?.clientHeight && container.clientWidth
+        ? container.clientWidth / container.clientHeight
+        : undefined;
+    },
     get is3D() {
       return graph.is3D;
     },

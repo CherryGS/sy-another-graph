@@ -278,6 +278,8 @@ export function useWorkbenchState() {
     direction,
     mentionsPending || source.refreshing,
     engineError,
+    availableSelection.multiple,
+    relayoutRequest,
   );
 
   useEffect(() => {
@@ -498,7 +500,6 @@ export function useWorkbenchState() {
     relayoutRequest,
     relayout: () => {
       setRelayoutRequest((value) => value + 1);
-      setFitRequest((value) => value + 1);
     },
     sourceLookups,
     backgroundIds,

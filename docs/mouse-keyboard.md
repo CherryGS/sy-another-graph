@@ -15,7 +15,7 @@ These controls apply to Another Graph. SiYuan editor shortcuts still follow SiYu
 
 ## Nodes, selection, and inspection
 
-Selected nodes are starting nodes for neighborhoods, layers, and other exploration. They have persistent labels and fixed positions. Inspection identifies the object whose details are open.
+Selected nodes are starting nodes for neighborhoods. They have persistent labels and fixed positions. In Layered mode, Shift-click updates selection and highlights while keeping the original layer origins and hop counts. Inspection identifies the object whose details are open.
 
 | Action                                    | Result                                                                                                 |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -55,7 +55,7 @@ After entering multi-select mode, ordinary clicks only change inspection even wh
 | `Ctrl+wheel` or supported trackpad pinch                | Zoom; Ctrl+wheel uses a larger step.                           | Same.                                         |
 | Double-click background                                 | Zoom in.                                                       | Move closer.                                  |
 | **Fit to canvas**                                       | Bring the current graph into view.                             | Same.                                         |
-| **Rearrange layers and fit**                            | Restore layered positions and fit the graph.                   | Same.                                         |
+| **Rearrange layers and fit**                            | Rebuild layers from all selected nodes and fit the graph.      | Same.                                         |
 | Pause/resume control                                    | Stop/resume Force motion.                                      | Same.                                         |
 
 Background double-click also follows the normal background selection rules. Shift-double-click clears selection rather than zooming out. During a group drag, the camera stays still and wheel zoom is temporarily disabled. Selected nodes remain fixed after dragging; clearing selection releases only temporary pins.

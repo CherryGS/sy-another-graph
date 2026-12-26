@@ -21,6 +21,7 @@ import {
 } from "./position-adapter";
 import { LAYER_SPACE, type LayerCoordinates } from "../../modules/layout/layers";
 
+type AppliedLayout = LayerCoordinates & { request?: number };
 type Renderer = Pick<
   Cosmograph,
   | "setConfig"
@@ -126,7 +127,7 @@ export class RendererSession {
   private currentConfig: CosmographConfig | null = null;
   // Only a verified configuration can be reactivated after suspension.
   private installed: { revision: number; options: CosmographConfig } | undefined;
-  private currentLayout: LayerCoordinates | undefined;
+  private currentLayout: AppliedLayout | undefined;
   private desiredOutlines: readonly number[] = [];
   private outlineRevision = 0;
   private selectedId: string | null = null;
@@ -157,7 +158,7 @@ export class RendererSession {
   private manualPins: ManualPins = new Map();
   private onPinPositions?: (pins: ManualPins) => void;
   private restorePins = false;
-  private get extent() {
+  get extent() {
     return this.graph.getSimulationSpaceInfo()?.effectiveSize ?? LAYER_SPACE;
   }
   // Keep latent Z through a later 2D projection, including subsequent data rebuilds.
@@ -265,7 +266,7 @@ export class RendererSession {
   update(
     data: PreparedGraph,
     config: CosmographConfig,
-    layout?: LayerCoordinates,
+    layout?: AppliedLayout,
   ): Promise<CanvasStats | null> {
     this.suspend();
     const revision = this.revision;
@@ -558,7 +559,11 @@ export class RendererSession {
             dontRescale: true,
           });
           api.render(undefined, 0);
-          if (!this.fittedLayers.has(view)) this.needsFit = true;
+          if (
+            !this.fittedLayers.has(view) ||
+            (this.currentLayout && layout.request !== this.currentLayout.request)
+          )
+            this.needsFit = true;
         }
         // Keep the last applied identity while awaiting new seeds/data. Appearance
         // changes must not erase drags or reapply a previously completed layout.

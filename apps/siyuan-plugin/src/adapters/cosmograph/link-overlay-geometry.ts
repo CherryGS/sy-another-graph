@@ -11,6 +11,26 @@ interface Stroke {
   route: boolean;
 }
 
+/** Trace the visible induced subgraph. Parallel and reverse links share a
+ * single accent underneath the directional arrows and inspection strokes. */
+export function chosenStrokes(graph: GraphLike, ids?: readonly string[]) {
+  if (!ids || ids.length < 2) return [];
+  const lookup = getGraphLookups(graph);
+  const chosen = new Set(ids.map((id) => lookup.byId.get(id)?.index));
+  const strokes: Pick<Stroke, "a" | "b" | "bend">[] = [];
+  for (const a of chosen) {
+    if (a === undefined) continue;
+    const seen = new Set<number>();
+    for (const edge of lookup.incidentEdges(a)) {
+      const b = edge.source === a ? edge.target : edge.source;
+      if (a >= b || !chosen.has(b) || seen.has(b)) continue;
+      seen.add(b);
+      strokes.push({ a, b, bend: 0 });
+    }
+  }
+  return strokes;
+}
+
 /** A route has ordered steps, even when the supporting edge runs in reverse. */
 export function overlayStrokes(
   graph: GraphLike,
@@ -54,13 +74,21 @@ export function overlayStrokes(
   return strokes;
 }
 
-export function strokePath(a: Point2D, b: Point2D, bend: number, r1: number, r2: number) {
+export function strokePath(
+  a: Point2D,
+  b: Point2D,
+  bend: number,
+  r1: number,
+  r2: number,
+  accent = false,
+) {
   const dx = b[0] - a[0],
     dy = b[1] - a[1],
     length = Math.hypot(dx, dy);
   if (!Number.isFinite(length) || length <= r1 + r2 + 2) return "";
   const x = dx / length,
     y = dy / length;
+  if (accent) return `M${a[0] + x * r1} ${a[1] + y * r1}L${b[0] - x * r2} ${b[1] - y * r2}`;
   const cx = (a[0] + b[0]) / 2 - y * bend,
     cy = (a[1] + b[1]) / 2 + x * bend;
   const distance = Math.hypot(length / 2, bend);

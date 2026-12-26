@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { overlayStrokes, strokePath } from "./link-overlay-geometry";
+import { chosenStrokes, overlayStrokes, strokePath } from "./link-overlay-geometry";
 import type { GraphLike } from "../../core/graph/graph-lookups";
 
 const graph: GraphLike = {
@@ -17,6 +17,16 @@ const graph: GraphLike = {
     { source: 6, target: 3, kind: "reference", weight: 1 },
   ],
 };
+
+it("accents only directly connected choices once, independent of order and direction", () => {
+  expect(chosenStrokes(graph, ["a", "missing", "c"])).toEqual([]);
+  expect(chosenStrokes(graph, ["c", "b", "a"]).map((s) => [s.a, s.b])).toEqual([
+    [3, 6],
+    [0, 3],
+  ]);
+  expect(chosenStrokes(graph, ["b"])).toEqual([]);
+  expect(strokePath([0, 0], [20, 0], 0, 2, 3, true)).toBe("M2 0L17 0");
+});
 
 it("draws one ordered step per traversal and distinct curves for every visible direction and kind", () => {
   const strokes = overlayStrokes(graph, ["a", "b", "c"], graph.edges[1]);
