@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { pnpmInvocation } from "./lib/pnpm.mjs";
 import {
   bumpVersion,
@@ -37,17 +38,20 @@ test("pnpm accepts JS entry points and standalone executables without shell quot
   }
 });
 
-function fixture(t, options = {}) {
+function temporaryDirectory(cleanup) {
   const temporaryRoot = realpathSync(tmpdir());
   const temporary = mkdtempSync(join(temporaryRoot, "atlas-publish-"));
-  t.after(() => {
+  cleanup(() => {
     assert.equal(dirname(resolve(temporary)), temporaryRoot);
     assert.ok(temporary.startsWith(join(temporaryRoot, "atlas-publish-")));
     rmSync(temporary, { recursive: true, force: true });
   });
+  return temporary;
+}
+
+function repositories(temporary) {
   const root = join(temporary, "work"),
     remote = join(temporary, "remote.git");
-  mkdirSync(root);
   const git = (...args) =>
     execFileSync("git", args, {
       cwd: root,
@@ -55,16 +59,28 @@ function fixture(t, options = {}) {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
+  const packagePath = join(root, "apps/siyuan-plugin/package.json");
+  const manifestPath = join(root, "apps/siyuan-plugin/public/plugin.json");
+  return { root, remote, git, packagePath, manifestPath };
+}
+
+// Build one baseline for each line-ending mode. Each test copies both
+// repositories, so commits, hooks, remote tags and failures stay isolated.
+const baselineRoot = temporaryDirectory(after);
+const baselines = new Map();
+function baseline(crlf) {
+  if (baselines.has(crlf)) return baselines.get(crlf);
+  const temporary = join(baselineRoot, crlf ? "crlf" : "lf");
+  const { root, remote, git, packagePath, manifestPath } = repositories(temporary);
+  mkdirSync(root, { recursive: true });
   git("init", "--bare", "--initial-branch=master", remote);
   git("init", "--initial-branch=master");
   git("config", "user.name", "Release Test");
   git("config", "user.email", "release@example.test");
   git("config", "commit.gpgsign", "false");
   git("config", "tag.gpgsign", "false");
-  git("config", "core.autocrlf", options.crlf ? "true" : "false");
-  git("config", "core.hooksPath", join(temporary, "no-hooks"));
-  const packagePath = join(root, "apps/siyuan-plugin/package.json");
-  const manifestPath = join(root, "apps/siyuan-plugin/public/plugin.json");
+  git("config", "core.autocrlf", crlf ? "true" : "false");
+  git("config", "core.hooksPath", "../no-hooks");
   mkdirSync(dirname(manifestPath), { recursive: true });
   writeFileSync(
     packagePath,
@@ -87,7 +103,7 @@ function fixture(t, options = {}) {
       2,
     ) + "\n",
   );
-  if (options.crlf) {
+  if (crlf) {
     writeFileSync(join(root, ".gitattributes"), "*.json text eol=crlf\n");
     for (const path of [packagePath, manifestPath])
       writeFileSync(path, readFileSync(path, "utf8").replaceAll("\n", "\r\n"));
@@ -97,12 +113,22 @@ function fixture(t, options = {}) {
   git("add", ".");
   git("commit", "-m", "initial");
   git("tag", "-a", "v0.1.0", "-m", "baseline");
-  git("remote", "add", "origin", remote);
+  git("remote", "add", "origin", "../remote.git");
   git("push", "-u", "origin", "master", "refs/tags/v0.1.0");
   writeFileSync(join(root, "source.txt"), "feature\n");
   git("commit", "-am", "feat: improve graph & labels");
   const head = git("rev-parse", "HEAD"),
     remoteHead = git("rev-parse", "origin/master");
+  const template = { temporary, head, remoteHead };
+  baselines.set(crlf, template);
+  return template;
+}
+
+function fixture(t, options = {}) {
+  const { temporary: template, head, remoteHead } = baseline(!!options.crlf);
+  const temporary = temporaryDirectory((cleanup) => t.after(cleanup));
+  cpSync(template, temporary, { recursive: true });
+  const { root, remote, git, packagePath, manifestPath } = repositories(temporary);
   const commands = [],
     messages = [];
   let published;
@@ -339,6 +365,14 @@ test("a confirmed release commits only versions and atomically pushes its tested
       upload.includes("--latest") &&
       upload.includes("--notes-file"),
   );
+  assert.equal(
+    f.commands.some(([, cmd]) => cmd === "ls-remote"),
+    false,
+  );
+  assert.match(
+    f.messages.join("\n"),
+    /推送分支和标签耗时 .*秒.*创建 GitHub Release 并上传安装包耗时 .*秒.*查询 GitHub 发布结果耗时 .*秒.*确认后总耗时 .*秒/s,
+  );
 });
 
 test("cancelling after preparation restores versions without creating a commit or tag", async (t) => {
@@ -406,6 +440,35 @@ test("dirty worktrees and reused tags are not automatically committed or overwri
   await assert.rejects(f.publish(), /标签 v0.1.1 已存在/);
   assert.equal(f.git("rev-parse", "v0.1.1"), f.head);
   assert.equal(json(f.packagePath).version, "0.1.0");
+});
+
+test("a remote-only tag blocks publication during the single fetch", async (t) => {
+  const f = fixture(t);
+  f.git("--git-dir", f.remote, "tag", "v0.1.1", f.remoteHead);
+  assert.equal(f.git("tag", "--list", "v0.1.1"), "");
+  await assert.rejects(f.publish(), /标签 v0.1.1 已存在/);
+  assert.equal(
+    f.commands.some(([program]) => program === "pnpm"),
+    false,
+  );
+  assert.equal(f.git("rev-parse", "HEAD"), f.head);
+});
+
+test("a competing remote tag after preflight rejects the entire atomic push", async (t) => {
+  const f = fixture(t);
+  await assert.rejects(
+    f.publish(async () => {
+      f.git("--git-dir", f.remote, "tag", "v0.1.1", f.remoteHead);
+      return true;
+    }),
+    /版本提交已保留/,
+  );
+  assert.equal(f.git("--git-dir", f.remote, "rev-parse", "master"), f.remoteHead);
+  assert.equal(f.git("--git-dir", f.remote, "rev-parse", "v0.1.1"), f.remoteHead);
+  assert.equal(
+    f.commands.some(([program, cmd]) => program === "gh" && cmd === "release"),
+    false,
+  );
 });
 
 test("remote divergence stops publication instead of force-pushing", async (t) => {

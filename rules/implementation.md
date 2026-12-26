@@ -18,14 +18,14 @@ tracked package scripts and tool configuration.
 | `pnpm test:deploy`             | Verify managed deployment and path guards using temporary workspaces.                                                                                                                                   |
 | `pnpm test:package`            | Verify marketplace archive contents, metadata, path guards, and license notices.                                                                                                                        |
 | `pnpm test:publish`            | Verify version selection and publication safeguards in temporary local Git repositories without contacting GitHub.                                                                                      |
-| `pnpm publish:plugin`          | Select a version increment, validate and package, then confirm a version commit, atomic push, and GitHub Latest Release. Use `--bump patch --dry-run` for a preview without mutations or remote access. |
+| `pnpm release`                 | Select a version increment, validate and package, then confirm a version commit, atomic push, and GitHub Latest Release. Use `--bump patch --dry-run` for a preview without mutations or remote access. |
 | `pnpm package`                 | Build and validate a marketplace `package.zip` inside the member's `dist/`, without deployment or upload.                                                                                               |
 | `pnpm package:artifacts`       | Package existing validated build output; optional `--tag vX.Y.Z` checks the intended release tag.                                                                                                       |
 | `pnpm test:rust`               | Run the native Rust graph tests.                                                                                                                                                                        |
 | `pnpm lint:rust`               | Run Clippy with warnings denied.                                                                                                                                                                        |
 | `pnpm build:wasm`              | Build generated browser WASM bindings with existing tools.                                                                                                                                              |
 | `pnpm build:artifacts`         | Build WASM, the SiYuan host adapter, and the React workbench into `dist/`.                                                                                                                              |
-| `pnpm build` / `pnpm release`  | Test deployment guards, build release artifacts, validate the plugin, and deploy to the configured personal workspace `E:/Data/Siyuan`.                                                                 |
+| `pnpm build`                   | Test deployment guards, build release artifacts, validate the plugin, and deploy to the configured personal workspace `E:/Data/Siyuan`.                                                                 |
 | `pnpm check:plugin`            | Validate built metadata, required assets, and the CommonJS loader contract.                                                                                                                             |
 | `pnpm deploy:release`          | Validate and copy existing release artifacts to `E:/Data/Siyuan`.                                                                                                                                       |
 | `pnpm dev`                     | Watch the CommonJS host adapter without clearing UI output.                                                                                                                                             |
@@ -65,8 +65,8 @@ tracked package scripts and tool configuration.
 
 - The SiYuan frontend build emits a CommonJS `index.js` and keeps `siyuan`
   external so the host supplies its API, following the official plugin sample.
-- Keep generated build output in the member's `dist/` directory. Root release
-  builds deploy to the owner's explicitly configured personal workspace.
+- Keep generated build output in the member's `dist/` directory. The root `pnpm build`
+  command deploys to the owner's explicitly configured personal workspace.
   Artifact-only builds, checks, tests, and watchers do not deploy there. Every
   deployment requires an explicit workspace path and may replace only this
   build's managed files.

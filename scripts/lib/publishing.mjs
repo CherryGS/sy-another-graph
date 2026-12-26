@@ -111,7 +111,7 @@ export function commandRunner(root, pnpm = process.env.npm_execpath) {
     let executable = command,
       parameters = args;
     if (command === "pnpm") {
-      assert.ok(pnpm, "请通过 pnpm publish:plugin 启动发布脚本");
+      assert.ok(pnpm, "请通过 pnpm release 启动发布脚本");
       ({ executable, parameters } = pnpmInvocation(pnpm, args));
     }
     const result = spawnSync(executable, parameters, {
@@ -183,17 +183,14 @@ function preflight(plan, run) {
     "需要一个可推送的公开 GitHub 仓库；请检查 gh 登录及仓库权限",
   );
   assert.equal(branch, repo.default_branch, `请在默认分支 ${repo.default_branch} 上发布`);
+  // The fetch includes remote tags. A conflicting tag created after this
+  // snapshot still rejects the non-forced atomic push.
   run("git", ["fetch", "origin", "--tags"]);
   const [behind, ahead] = git("rev-list", "--left-right", "--count", `origin/${branch}...HEAD`)
     .split(/\s+/)
     .map(Number);
   assert.equal(behind, 0, "远端包含本地没有的提交，请先同步后再发布");
   assert.equal(git("tag", "--list", plan.tag), "", `标签 ${plan.tag} 已存在，请检查之前的发布结果`);
-  assert.equal(
-    git("ls-remote", "--tags", "origin", `refs/tags/${plan.tag}`),
-    "",
-    `远端标签 ${plan.tag} 已存在`,
-  );
   const latest = github(run, `repos/${plan.repository}/releases/latest`, true);
   if (latest) {
     assert.match(latest.tag_name, /^v\d+\.\d+\.\d+$/, "现有 Latest Release 标签无法识别为稳定版本");
@@ -262,11 +259,25 @@ function releaseNotes(plan, context, run, notesFile) {
   ].join("\n");
 }
 
+function elapsed(start) {
+  return `${((performance.now() - start) / 1000).toFixed(2)} 秒`;
+}
+
+function timed(log, label, action) {
+  log(`${label}…`);
+  const start = performance.now();
+  try {
+    return action();
+  } finally {
+    log(`${label}耗时 ${elapsed(start)}`);
+  }
+}
+
 export async function publishPlugin(
   plan,
   { run = commandRunner(plan.root), confirm, log = console.log, notesFile } = {},
 ) {
-  const context = preflight(plan, run);
+  const context = timed(log, "发布预检", () => preflight(plan, run));
   const notes = releaseNotes(plan, context, run, notesFile);
   const git = (...args) => run("git", args, { capture: true });
   let committed = false,
@@ -301,6 +312,7 @@ export async function publishPlugin(
       log("已取消发布。准备的安装包和说明仍保留供查看。");
       return { cancelled: true };
     }
+    const started = performance.now();
     assertPrepared(plan, context, run);
     assert.equal(
       createHash("sha256").update(readFileSync(asset)).digest("hex"),
@@ -314,14 +326,20 @@ export async function publishPlugin(
       staged = true;
       run("git", ["commit", "-m", `🔧 chore(release): ${plan.tag}`]);
       committed = true;
-      releaseHead = git("rev-parse", "HEAD");
-      assert.equal(
-        git("rev-parse", `${releaseHead}^`),
-        context.head,
-        "版本提交的父提交发生变化，停止推送",
-      );
+      const [head, parent, ...changed] = git(
+        "diff-tree",
+        "--format=%H%n%P",
+        "--no-renames",
+        "--name-only",
+        "-r",
+        "HEAD",
+      )
+        .split(/\r?\n/)
+        .filter(Boolean);
+      assert.equal(parent, context.head, "版本提交的父提交发生变化，停止推送");
+      releaseHead = head;
       assert.deepEqual(
-        git("diff-tree", "--no-commit-id", "--name-only", "-r", releaseHead).split("\n").sort(),
+        changed.sort(),
         [...versionFiles].sort(),
         "版本提交包含了额外文件，停止推送",
       );
@@ -335,28 +353,34 @@ export async function publishPlugin(
     }
     run("git", ["tag", "-a", plan.tag, releaseHead, "-m", `${plan.name} ${plan.version}`]);
     tagged = true;
-    run("git", [
-      "push",
-      "--atomic",
-      "origin",
-      `${releaseHead}:refs/heads/${context.branch}`,
-      `refs/tags/${plan.tag}`,
-    ]);
-    run("gh", [
-      "release",
-      "create",
-      plan.tag,
-      asset,
-      "--repo",
-      plan.repository,
-      "--verify-tag",
-      "--title",
-      `${plan.tag} · ${plan.name}`,
-      "--notes-file",
-      notesPath,
-      "--latest",
-    ]);
-    const published = github(run, `repos/${plan.repository}/releases/latest`);
+    timed(log, "推送分支和标签", () =>
+      run("git", [
+        "push",
+        "--atomic",
+        "origin",
+        `${releaseHead}:refs/heads/${context.branch}`,
+        `refs/tags/${plan.tag}`,
+      ]),
+    );
+    timed(log, "创建 GitHub Release 并上传安装包", () =>
+      run("gh", [
+        "release",
+        "create",
+        plan.tag,
+        asset,
+        "--repo",
+        plan.repository,
+        "--verify-tag",
+        "--title",
+        `${plan.tag} · ${plan.name}`,
+        "--notes-file",
+        notesPath,
+        "--latest",
+      ]),
+    );
+    const published = timed(log, "查询 GitHub 发布结果", () =>
+      github(run, `repos/${plan.repository}/releases/latest`),
+    );
     assert.ok(
       published.tag_name === plan.tag && !published.draft && !published.prerelease,
       "GitHub Latest Release 状态与目标版本不一致",
@@ -368,7 +392,7 @@ export async function publishPlugin(
     );
     if (attachment.digest)
       assert.equal(attachment.digest, `sha256:${sha256}`, "GitHub 安装包摘要不匹配");
-    log(`发布成功：${published.html_url}`);
+    log(`发布成功：${published.html_url}\n确认后总耗时 ${elapsed(started)}`);
     return { version: plan.version, url: published.html_url, sha256, recovery };
   } catch (error) {
     if (tagged || committed || (!plan.useCurrent && git("rev-parse", "HEAD") !== context.head)) {
@@ -422,7 +446,7 @@ export async function runPublishCli(root, args) {
   });
   if (values.help) {
     console.log(
-      "用法：pnpm publish:plugin [--current | --bump patch|minor|major] [--notes 文件] [--dry-run] [--yes]\n--current 使用当前提交中的版本，跳过版本递增和版本提交。\n默认交互选择版本，检查打包并确认后推送分支和标签，创建 Latest Release。\n--dry-run 仅预览，不修改文件或访问远端。--yes 跳过最后的发布确认。",
+      "用法：pnpm release [--current | --bump patch|minor|major] [--notes 文件] [--dry-run] [--yes]\n--current 使用当前提交中的版本，跳过版本递增和版本提交。\n默认交互选择版本，检查打包并确认后推送分支和标签，创建 Latest Release。\n--dry-run 仅预览，不修改文件或访问远端。--yes 跳过最后的发布确认。",
     );
     return;
   }

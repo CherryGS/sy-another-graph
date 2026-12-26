@@ -18,7 +18,7 @@
 在仓库根目录运行：
 
 ```powershell
-pnpm publish:plugin
+pnpm release
 ```
 
 选择发布方式。假设当前清单版本为 `0.1.0`，可选项如下。
@@ -43,14 +43,15 @@ pnpm publish:plugin
 确认后，递增模式只提交两个版本文件。两种模式都会创建注释标签，原子推送分支和标签，
 再创建带 `package.zip` 的正式 Latest Release。已有的本地提交也会随分支推送。
 最后核验 Release 状态、附件大小，以及 GitHub 提供的附件摘要。
+终端分别显示推送、创建 Release 并上传附件、核验发布结果的耗时。确认后的总耗时不含前置检查、打包和等待确认的时间。
 
 ## 发布已经提交的版本
 
 如果本地部署时已将两个清单的版本号一起提交，用以下命令保留该版本号。
 
 ```powershell
-pnpm publish:plugin --current --dry-run
-pnpm publish:plugin --current
+pnpm release --current --dry-run
+pnpm release --current
 ```
 
 正式执行时，脚本核对两个清单与当前提交，执行完整检查并按当前版本打包。
@@ -61,13 +62,13 @@ pnpm publish:plugin --current
 
 ```powershell
 # 只展示版本和流程，不修改文件，也不访问远端。
-pnpm publish:plugin --bump minor --dry-run
+pnpm release --bump minor --dry-run
 
 # 指定升级类型和已有更新说明，最后仍需确认。
-pnpm publish:plugin --bump patch --notes temp/release-notes.md
+pnpm release --bump patch --notes temp/release-notes.md
 
 # 明确跳过最终确认，适用于已审阅内容的自动化调用。
-pnpm publish:plugin --bump patch --notes temp/release-notes.md --yes
+pnpm release --bump patch --notes temp/release-notes.md --yes
 ```
 
 支持 `--help`。非交互终端需要在 `--current` 和 `--bump` 中选择一个，并使用 `--dry-run` 或 `--yes`。
@@ -78,7 +79,7 @@ pnpm publish:plugin --bump patch --notes temp/release-notes.md --yes
 
 检查失败或最终确认被取消时，脚本恢复自己写入且未被再次修改的版本内容。
 它不会丢弃其他文件的改动，也不会替你提交已有的未提交工作。
-准备过的 `dist/` 可能仍是候选版本；需要本地安装时重新执行 `pnpm release`。
+准备过的 `dist/` 可能仍是候选版本；需要本地安装时重新执行 `pnpm build`。
 
 安装包和实际使用的更新说明另存于 Git 私有目录的 `plugin-releases/` 下，
 每次使用独立目录，终端会打印位置。它们不会进入源码提交或集市安装包。
@@ -122,12 +123,12 @@ Arrow 17 的清单声明了未随包发布的 `bin/arrow2csv.cjs`。仓库补丁
 
 | 命令                                  | 作用                                                     |
 | ------------------------------------- | -------------------------------------------------------- |
-| `pnpm release`                        | 构建并安装到本地 `E:/Data/Siyuan`。                      |
+| `pnpm build`                          | 构建并安装到本地 `E:/Data/Siyuan`。                      |
 | `pnpm package`                        | 构建、校验并生成 `apps/siyuan-plugin/dist/package.zip`。 |
 | `pnpm package:artifacts --tag vX.Y.Z` | 对已经检查的构建产物打包，核对目标版本。                 |
 | `pnpm test:publish`                   | 在临时本地 Git 仓库中测试发布流程，不访问 GitHub。       |
 
-`publish:plugin` 专门负责 GitHub 发布，不改动现有本地安装命令。
+`pnpm release` 用于 GitHub 发布。仅在本地安装时使用 `pnpm build`。
 Rust crate 的独立版本号不随插件版本递增。
 
 ## 思源集市
