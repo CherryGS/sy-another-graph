@@ -804,8 +804,10 @@ export class RendererSession {
       const index =
         this.selectedId === null ? undefined : this.currentData.idToIndex.get(this.selectedId);
       const selected = new Set<number>();
-      if (index !== undefined) selected.add(index);
-      for (const id of [...this.chosenIds, ...this.spotlightIds, ...this.highlightedIds]) {
+      const highlights = [...this.chosenIds, ...this.spotlightIds, ...this.highlightedIds];
+      // Inspection keeps a point bright within an existing mask, but never starts one.
+      if (index !== undefined && highlights.length) selected.add(index);
+      for (const id of highlights) {
         const highlighted = this.currentData.idToIndex.get(id);
         if (highlighted !== undefined) selected.add(highlighted);
       }

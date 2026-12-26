@@ -1004,7 +1004,8 @@ describe("renderer lifetime", () => {
     h.session.controls("b", true);
     finish.resolve();
     await pending;
-    expect(h.graph.selectPoints).toHaveBeenCalledExactlyOnceWith([1], false, true);
+    expect(h.graph.setFocusedPoint).toHaveBeenLastCalledWith(1);
+    expect(h.graph.selectPoints).toHaveBeenCalledExactlyOnceWith(null, false, true);
     expect(h.graph.pause).toHaveBeenCalled();
     expect(h.graph.unpause).not.toHaveBeenCalled();
     await h.session.dispose();
@@ -1290,6 +1291,31 @@ describe("renderer lifetime", () => {
     order.length = 0;
     config.onDragEnd?.(event);
     expect(order).toEqual([]);
+  });
+
+  it("removes dimming when the last chosen node stays open for inspection", async () => {
+    const h = harness();
+    h.session.controls("a", false, ["a", "b"], ["a"]);
+    await h.session.update(data(), {});
+    expect(h.graph.selectPoints).toHaveBeenLastCalledWith([0, 1], false, true);
+    expect(h.graph.setPinnedPoints).toHaveBeenLastCalledWith([0]);
+
+    h.session.controls("a", false);
+    expect(h.graph.selectPoints).toHaveBeenLastCalledWith(null, false, true);
+    expect(h.graph.setFocusedPoint).toHaveBeenLastCalledWith(0);
+    expect(h.graph.setPinnedPoints).toHaveBeenLastCalledWith([]);
+    expect(h.session.getDiagnostics()).toMatchObject({
+      requestedHighlightCount: 0,
+      inspectedId: "a",
+      chosenIds: [],
+      pinnedCount: 0,
+    });
+
+    // An explicit zero-hop neighborhood still dims other nodes.
+    h.session.controls("a", false, ["a"], ["a"]);
+    expect(h.graph.selectPoints).toHaveBeenLastCalledWith([0], false, true);
+    expect(h.graph.setPinnedPoints).toHaveBeenLastCalledWith([0]);
+    await h.session.dispose();
   });
 
   it("outlines and pins the chosen set while inspection and neighbors remain independent", async () => {
