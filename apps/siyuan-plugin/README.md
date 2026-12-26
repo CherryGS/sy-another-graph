@@ -71,8 +71,9 @@ rendering indices are adapted separately. A language change never becomes an
 input to source acquisition, projection or analysis caches.
 
 The persistent iframe lives outside SiYuan's tab tree. Its container follows
-the workspace corner radii only where its edges meet the outer page. Tab bars
-and internal split boundaries keep their own geometry.
+the matching corners of the workspace and tab content. When SiYuan merges
+the toolbar into the tab strip, the tab content supplies the upper radii.
+Internal split boundaries stay square.
 
 Relationship discovery is disabled pending redesign. Its module and tests
 remain in the source tree. The workbench mounts neither its panel nor its

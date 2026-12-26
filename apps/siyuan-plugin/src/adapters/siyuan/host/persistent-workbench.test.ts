@@ -28,7 +28,9 @@ class ElementStub extends EventTarget {
   visible = true;
   visibility = "visible";
   page: ElementStub | null = null;
+  panel: ElementStub | null = null;
   closest(selector: string) {
+    if (selector === ".layout-tab-container") return this.panel;
     return selector === ".layout__center" ? this.page : null;
   }
   inert = false;
@@ -144,7 +146,14 @@ function harness() {
       frames.delete(id);
     },
     getComputedStyle(element: ElementStub) {
-      return { ...element.style, visibility: element.visibility };
+      return {
+        borderTopLeftRadius: "0px",
+        borderTopRightRadius: "0px",
+        borderBottomLeftRadius: "0px",
+        borderBottomRightRadius: "0px",
+        ...element.style,
+        visibility: element.visibility,
+      };
     },
   });
   const Observer = class extends ObserverStub {
@@ -463,6 +472,42 @@ describe("plugin-lifetime workbench browsing context", () => {
     host.session.refresh();
     host.flush();
     expect(style.borderBottomLeftRadius).toBe("6px");
+  });
+
+  it("follows the tab container's upper corners when the title bar is merged", () => {
+    const host = harness();
+    const tab = host.placeholder();
+    const page = host.placeholder();
+    const panel = host.placeholder();
+    tab.page = page;
+    tab.panel = panel;
+    page.box = { left: 20, top: 28, width: 1000, height: 742 };
+    page.style.borderBottomLeftRadius = "12px";
+    page.style.borderBottomRightRadius = "12px";
+    panel.style.borderTopLeftRadius = "10px";
+    panel.style.borderTopRightRadius = "8px";
+    host.attach(tab);
+    const style = host.iframe().parentElement!.style;
+    expect(style.borderTopLeftRadius).toBe("10px");
+    expect(style.borderTopRightRadius).toBe("8px");
+    expect(style.borderBottomLeftRadius).toBe("12px");
+    expect(style.borderBottomRightRadius).toBe("12px");
+
+    // The left split retains only its outside corners.
+    tab.box.width = panel.box.width = 500;
+    panel.style.borderTopRightRadius = "0px";
+    host.session.refresh();
+    host.flush();
+    expect(style.borderTopLeftRadius).toBe("10px");
+    expect(style.borderTopRightRadius).toBe("");
+    expect(style.borderBottomRightRadius).toBe("");
+
+    // Restoring a separate toolbar clears the previous clip without a resize.
+    panel.style.borderTopLeftRadius = "0px";
+    host.session.refresh();
+    host.flush();
+    expect(style.borderTopLeftRadius).toBe("");
+    expect(style.borderBottomLeftRadius).toBe("12px");
   });
 
   it("keeps the iframe connected, its state and viewport intact while host tabs hide and show", () => {

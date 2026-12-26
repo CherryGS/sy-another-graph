@@ -5,22 +5,36 @@ import { readSearchSnapshot, type SearchGraphSnapshot } from "../../../modules/s
 
 export const WORKBENCH_CHANNEL = "sy-another-graph";
 
-// The stable iframe lives outside the rounded workspace. Clip only coincident
-// corners so tab headers and interior split boundaries stay square.
+// The stable iframe sits outside SiYuan's clipping ancestors. With the toolbar
+// merged into the tab strip, the tab container owns the upper corners.
 function syncPageCorners(container: HTMLElement, anchor: HTMLElement, rect: DOMRect) {
-  const page = anchor.closest(".layout__center");
-  const box = page?.getBoundingClientRect();
-  const style = page && window.getComputedStyle(page);
-  const left = box && Math.abs(rect.left - box.left) < 1;
-  const right = box && Math.abs(rect.right - box.right) < 1;
-  const top = box && Math.abs(rect.top - box.top) < 1;
-  const bottom = box && Math.abs(rect.bottom - box.bottom) < 1;
-  container.style.borderTopLeftRadius = style && top && left ? style.borderTopLeftRadius : "";
-  container.style.borderTopRightRadius = style && top && right ? style.borderTopRightRadius : "";
-  container.style.borderBottomLeftRadius =
-    style && bottom && left ? style.borderBottomLeftRadius : "";
-  container.style.borderBottomRightRadius =
-    style && bottom && right ? style.borderBottomRightRadius : "";
+  let topLeft = "",
+    topRight = "",
+    bottomLeft = "",
+    bottomRight = "";
+  for (const element of [
+    anchor.closest(".layout-tab-container"),
+    anchor.closest(".layout__center"),
+  ]) {
+    if (!element) continue;
+    const box = element.getBoundingClientRect();
+    const style = window.getComputedStyle(element);
+    const left = Math.abs(rect.left - box.left) < 1;
+    const right = Math.abs(rect.right - box.right) < 1;
+    if (Math.abs(rect.top - box.top) < 1) {
+      if (left && style.borderTopLeftRadius !== "0px") topLeft = style.borderTopLeftRadius;
+      if (right && style.borderTopRightRadius !== "0px") topRight = style.borderTopRightRadius;
+    }
+    if (Math.abs(rect.bottom - box.bottom) < 1) {
+      if (left && style.borderBottomLeftRadius !== "0px") bottomLeft = style.borderBottomLeftRadius;
+      if (right && style.borderBottomRightRadius !== "0px")
+        bottomRight = style.borderBottomRightRadius;
+    }
+  }
+  container.style.borderTopLeftRadius = topLeft;
+  container.style.borderTopRightRadius = topRight;
+  container.style.borderBottomLeftRadius = bottomLeft;
+  container.style.borderBottomRightRadius = bottomRight;
 }
 
 /**
