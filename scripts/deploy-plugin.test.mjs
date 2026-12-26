@@ -104,7 +104,12 @@ test("first and repeated deployment updates managed files, removes stale assets,
 test("an unrelated plugin directory is preserved", (t) => {
   const f = fixture(t);
   write(join(f.target, "index.js"), "unrelated plugin");
-  rejectedWithoutChanges(f, /unmanaged plugin/);
+  rejectedWithoutChanges(f, (error) => {
+    assert.match(error.message, /unmanaged plugin/);
+    assert.ok(error.message.includes(f.marker));
+    assert.match(error.message, /pnpm build:artifacts/);
+    return true;
+  });
 });
 
 test("marketplace archives stay outside the installed plugin", (t) => {

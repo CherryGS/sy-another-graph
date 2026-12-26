@@ -138,7 +138,9 @@ export function deployPlugin({ workspace, distribution }) {
   if (targetStat && !migrateLink) {
     assert.ok(
       ordinaryFile(markerPath),
-      "An unmanaged plugin occupies the target; it will not be overwritten",
+      `Deployment stopped to protect an unmanaged plugin. Missing marker: ${markerPath}\n` +
+        "To switch to a local build, move the existing plugin directory to a backup outside data/plugins and retry.\n" +
+        "To build without installing, run pnpm build:artifacts.",
     );
     const previous = JSON.parse(readFileSync(markerPath, "utf8"));
     assert.equal(previous?.source, distribution, "This target belongs to a different build");
