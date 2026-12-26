@@ -161,7 +161,7 @@ export class PersistentWorkbench {
     // SiYuan starts its menu/dialog layer at zIndex 10; split handles use 6.
     // This surface stays above ordinary panel contents but below those controls.
     container.style.cssText =
-      "position:fixed;left:0;top:0;width:1px;height:1px;z-index:1;overflow:hidden;visibility:hidden;pointer-events:none;background:#11121a;";
+      "position:fixed;left:0;top:0;width:1px;height:1px;z-index:1;overflow:hidden;visibility:hidden;pointer-events:none;background:var(--b3-theme-background);";
     const frame = document.createElement("iframe");
     frame.src = `/plugins/${encodeURIComponent(this.pluginName)}/ui/index.html?session=${this.sessionId}&lang=${locale()}#/`;
     frame.title = t("app.name");
@@ -170,7 +170,8 @@ export class PersistentWorkbench {
     frame.dataset.atlasActive = "false";
     frame.dataset.atlasLoadCount = "0";
     frame.tabIndex = -1;
-    frame.style.cssText = "width:100%;height:100%;border:0;display:block;background:#11121a;";
+    frame.style.cssText =
+      "width:100%;height:100%;border:0;display:block;background:var(--b3-theme-background);";
     frame.addEventListener("load", this.onFrameLoad);
     container.appendChild(frame);
     document.body.appendChild(container);

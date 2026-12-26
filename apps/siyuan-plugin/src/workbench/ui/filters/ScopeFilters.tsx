@@ -66,23 +66,25 @@ export function ScopeFilters({ state }: { state: WorkbenchState }) {
       </Field>
       <Separator />
       <Field data-invalid={!valid}>
-        <FieldLabel htmlFor="graph-scope">{t("text.initialScopeDocumentOrBlockId")}</FieldLabel>
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full"
-          disabled={!inspectedId}
-          title={inspectedId ? inspected?.label : undefined}
-          onClick={() => {
-            if (inspectedId) {
-              setDraft(inspectedId);
-              setFilters((previous) => ({ ...previous, scopeId: inspectedId }));
-            }
-          }}
-        >
-          <Focus data-icon="inline-start" />
-          {t("scope.useInspectedNode")}
-        </Button>
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <FieldLabel htmlFor="graph-scope">{t("text.initialScopeDocumentOrBlockId")}</FieldLabel>
+          <Button
+            variant="link"
+            size="xs"
+            className="px-0"
+            disabled={!inspectedId}
+            title={inspectedId ? inspected?.label : undefined}
+            onClick={() => {
+              if (inspectedId) {
+                setDraft(inspectedId);
+                setFilters((previous) => ({ ...previous, scopeId: inspectedId }));
+              }
+            }}
+          >
+            <Focus data-icon="inline-start" />
+            {t("scope.useInspectedNode")}
+          </Button>
+        </div>
         <Input
           id="graph-scope"
           placeholder={t("text.leaveEmptyToViewEverything")}

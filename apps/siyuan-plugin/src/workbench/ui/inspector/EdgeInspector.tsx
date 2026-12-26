@@ -43,7 +43,7 @@ function SourceEntry({
     <NativePreviewButton
       nativeId={nativeId}
       variant="ghost"
-      className="h-auto w-full flex-col items-start gap-1.5 py-2"
+      className="h-auto w-full flex-col items-start gap-1 px-1.5 py-1.5"
       disabled={!canOpen}
       onClick={() => open(id)}
       aria-label={
@@ -70,7 +70,7 @@ function SourceEntry({
         </span>
       )}
       {node?.content && (
-        <span className="pointer-events-auto max-h-28 w-full overflow-y-auto whitespace-pre-wrap break-words text-left text-xs text-muted-foreground">
+        <span className="pointer-events-auto max-h-28 w-full overflow-y-auto overscroll-contain whitespace-pre-wrap break-words text-left text-xs text-muted-foreground">
           {node.content}
         </span>
       )}
@@ -109,12 +109,12 @@ export function EdgeInspector({ state }: { state: WorkbenchState }) {
                   />
                 }
               >
-                <X />
+                <X className="text-muted-foreground" />
               </TooltipTrigger>
               <TooltipContent>{t("text.closeRelationshipEvidence")}</TooltipContent>
             </Tooltip>
           </CardAction>
-          <CardDescription>
+          <CardDescription className="min-w-0 wrap-anywhere">
             <span className="break-words">
               {source?.label ?? t("text.unknownEndpoint")} →{" "}
               {target?.label ?? t("text.unknownEndpoint")}
@@ -122,7 +122,7 @@ export function EdgeInspector({ state }: { state: WorkbenchState }) {
           </CardDescription>
         </CardHeader>
         <ScrollArea data-scroll-panel className="min-h-0 flex-1">
-          <CardContent className="flex min-w-0 flex-col gap-4">
+          <CardContent className="flex min-w-0 flex-col gap-2.5">
             <p className="text-xs leading-relaxed text-muted-foreground">
               {edge.kind === "hierarchy"
                 ? t("text.dashedLinksRepresentContainmentNotReferencesInThe")
@@ -222,7 +222,7 @@ export function EdgeInspector({ state }: { state: WorkbenchState }) {
                         {t("text.databaseSource")}
                         <ChevronDown
                           data-icon="inline-end"
-                          className="transition-transform group-data-open:rotate-180"
+                          className="motion-safe:transition-transform group-data-open:rotate-180"
                         />
                       </CollapsibleTrigger>
                       <CollapsibleContent>

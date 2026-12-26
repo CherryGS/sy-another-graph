@@ -64,7 +64,6 @@ const services: WorkbenchServices = {
   exportGraph: (view, signal) => prepareGraphExport(view, signal, writeGraphFile),
   Renderer: CosmographCanvas,
 };
-document.documentElement.classList.add("dark");
 createRoot(document.getElementById("root")!).render(
   <WorkbenchServicesProvider services={services}>
     <WorkbenchProvider>

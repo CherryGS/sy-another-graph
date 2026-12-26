@@ -214,8 +214,8 @@ export function DiscoveryPanel({ state }: { state: WorkbenchState }) {
       <SheetTrigger
         render={
           <Button
-            variant="ghost"
-            size="icon"
+            variant="toolbar"
+            size="icon-sm"
             disabled={!state.data}
             aria-label={t("discovery.title")}
             title={t("discovery.title")}

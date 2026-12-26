@@ -13,8 +13,8 @@ export function GraphActions({ state }: { state: WorkbenchState }) {
     <div className="graph-actions flex items-center gap-1">
       <DiscoveryPanel state={state} />
       <Button
-        variant="ghost"
-        size="icon"
+        variant="toolbar"
+        size="icon-sm"
         aria-label={t("text.refreshGraph")}
         title={t("text.refreshWorkspaceData")}
         onClick={() => void state.load()}
@@ -22,8 +22,8 @@ export function GraphActions({ state }: { state: WorkbenchState }) {
         {state.loading ? <Spinner /> : <RefreshCw />}
       </Button>
       <Button
-        variant="ghost"
-        size="icon"
+        variant="toolbar"
+        size="icon-sm"
         title={t("text.exportTheCurrentGraphAsJson")}
         aria-label={t("text.exportCurrentGraph")}
         disabled={!state.data || !!state.loading || state.exporting}

@@ -6,7 +6,7 @@ export function InspectorPanel({ className, ...props }: ComponentProps<"aside">)
   return (
     <aside
       className={cn(
-        "inspector-panel absolute top-3 right-3 bottom-20 min-h-0 w-80 min-w-0 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl shadow-inspector max-compact:w-[min(18.75rem,48%)] max-narrow:top-auto max-narrow:h-[48%] max-narrow:w-[calc(100%-1.5rem)]",
+        "inspector-panel absolute inset-y-0 right-0 w-(--inspector-width) min-w-0 overflow-hidden border-l bg-background max-narrow:top-auto max-narrow:h-(--inspector-height) max-narrow:w-full max-narrow:border-t max-narrow:border-l-0",
         className,
       )}
       {...props}

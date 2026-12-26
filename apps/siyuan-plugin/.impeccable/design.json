@@ -12,10 +12,6 @@
         "role": "neutral",
         "displayName": "Ink Gray / 墨灰"
       },
-      "night-blue": {
-        "role": "neutral",
-        "displayName": "Night Blue / 夜蓝"
-      },
       "chosen-surface": {
         "role": "semantic",
         "displayName": "Chosen cyan"
@@ -39,18 +35,7 @@
         "purpose": "Graph counts and gesture hints."
       }
     },
-    "shadows": [
-      {
-        "name": "inspector",
-        "value": "0 8px 24px rgb(0 0 0 / 22%), 0 2px 6px rgb(0 0 0 / 14%)",
-        "purpose": "Existing structural inspector elevation."
-      },
-      {
-        "name": "canvas-controls",
-        "value": "0 2px 8px rgb(0 0 0 / 16%)",
-        "purpose": "Existing grouped canvas controls."
-      }
-    ],
+    "shadows": [],
     "motion": [
       {
         "name": "popover-dialog-duration",
@@ -59,19 +44,14 @@
       },
       {
         "name": "sheet-duration",
-        "value": "200ms",
+        "value": "150ms",
         "purpose": "Observed directional sheet transitions."
-      },
-      {
-        "name": "sheet-easing",
-        "value": "cubic-bezier(0.4, 0, 0.2, 1)",
-        "purpose": "Existing Tailwind ease-in-out sheet timing."
       }
     ],
     "breakpoints": [
       {
         "name": "toolbar-neighborhood-row",
-        "value": "1100px"
+        "value": "1024px"
       },
       {
         "name": "narrow-inspector",
@@ -88,39 +68,39 @@
       "name": "Primary button",
       "kind": "button",
       "refersTo": "button-primary-dark",
-      "description": "Existing neutral primary action.",
+      "description": "Primary action on Midnight.",
       "html": "<button class=\"ag-demo-button\">Apply</button>",
-      "css": ".ag-demo-button{height:32px;padding:0 10px;border:1px solid transparent;border-radius:var(--radius,10px);background:var(--primary,oklch(0.922 0 0));color:var(--primary-foreground,oklch(0.205 0 0));font:500 14px/20px \"Geist Variable\",sans-serif;cursor:pointer;transition:background-color 150ms}.ag-demo-button:hover{background:color-mix(in oklch,var(--primary,oklch(0.922 0 0)) 80%,transparent)}.ag-demo-button:focus-visible{outline:3px solid color-mix(in oklch,var(--ring,oklch(0.556 0 0)) 50%,transparent);outline-offset:1px}.ag-demo-button:active{transform:translateY(1px)}.ag-demo-button:disabled{opacity:.5;pointer-events:none}"
+      "css": ".ag-demo-button{height:32px;padding:0 10px;border:1px solid transparent;border-radius:var(--radius,5px);background:var(--primary,#5074c0);color:var(--primary-foreground,#fff);font:inherit;cursor:pointer}.ag-demo-button:focus-visible{outline:1px solid var(--ring,#5074c0)}.ag-demo-button:disabled{opacity:.5;pointer-events:none}"
     },
     {
       "name": "Input",
       "kind": "input",
       "description": "Existing compact semantic field.",
       "html": "<input class=\"ag-demo-input\" aria-label=\"Node search\" placeholder=\"Search nodes\" />",
-      "css": ".ag-demo-input{height:32px;width:100%;padding:4px 10px;border:1px solid var(--input,oklch(1 0 0 / 15%));border-radius:var(--radius,10px);background:transparent;color:var(--foreground,oklch(0.985 0 0));font:14px/20px \"Geist Variable\",sans-serif;transition:border-color 150ms}.ag-demo-input::placeholder{color:var(--muted-foreground,oklch(0.708 0 0))}.ag-demo-input:focus-visible{border-color:var(--ring,oklch(0.556 0 0));outline:3px solid color-mix(in oklch,var(--ring,oklch(0.556 0 0)) 50%,transparent);outline-offset:1px}.ag-demo-input:disabled{opacity:.5}"
+      "css": ".ag-demo-input{height:30px;width:100%;padding:4px 8px;border:1px solid transparent;border-radius:var(--radius,5px);background:var(--muted,#2b2d30);color:var(--foreground,#dadada);font:inherit}.ag-demo-input::placeholder{color:var(--muted-foreground,#abb1ba)}.ag-demo-input:focus-visible{border-color:var(--ring,#5074c0);outline:none}"
     },
     {
       "name": "Card",
       "kind": "card",
       "refersTo": "card-dark",
-      "description": "Existing tonal surface for compact inspection.",
+      "description": "Right inspector with a fixed header.",
       "html": "<section class=\"ag-demo-card\"><h3>Node details</h3><p>Relationship evidence</p></section>",
-      "css": ".ag-demo-card{padding:16px;border-radius:14px;background:var(--card,oklch(0.205 0 0));color:var(--card-foreground,oklch(0.985 0 0));box-shadow:0 0 0 1px color-mix(in oklch,var(--foreground,oklch(0.985 0 0)) 10%,transparent);font:14px/20px \"Geist Variable\",sans-serif}.ag-demo-card h3{margin:0 0 4px;font-size:16px;font-weight:500;line-height:1.375}.ag-demo-card p{margin:0;color:var(--muted-foreground,oklch(0.708 0 0))}"
+      "css": ".ag-demo-card{padding:12px;border-left:1px solid var(--border,#42454a);background:var(--background,#1e1e1e);color:var(--foreground,#dadada);font:inherit}.ag-demo-card h3{margin:0;padding-bottom:8px;border-bottom:1px solid var(--border,#42454a);font-size:14px;font-weight:500}.ag-demo-card p{margin:8px 0 0;color:var(--muted-foreground,#abb1ba)}"
     }
   ],
   "narrative": {
     "northStar": "The Graph Workbench",
-    "overview": "The Graph Workbench keeps the graph central and its tools compact and restrained. Controls support exploration rather than competing with the graph. Paper White and Ink Gray name the existing neutral interface palette; Night Blue names the separate canvas surface.\n\nThe owner confirmed this language on 2026-10-07. This document records the incumbent implementation, not a redesign. The owner wants to explore translucent overlay materials in a later refinement; current inspector and canvas-control surfaces remain opaque.",
+    "overview": "Follow the SiYuan theme and font across the toolbar, canvas, side panels and status bar. Use flat sections, fine dividers and quiet metadata.",
     "keyCharacteristics": [
       "Graph-centered composition with overlay inspectors.",
       "Compact, restrained controls with moderate rounded corners.",
-      "Neutral interface surfaces with separate semantic graph colors.",
+      "SiYuan interface colors with separate graph semantics.",
       "Evidence and feedback close to the current exploration task."
     ],
     "rules": [
       {
         "name": "The State Meaning Rule",
-        "body": "Graph-state colors communicate graph state; neutral interface tokens communicate control hierarchy.",
+        "body": "Use the theme primary for controls. Preserve selection, discovery and search colors on the graph.",
         "section": "colors"
       },
       {
@@ -142,7 +122,7 @@
     ],
     "donts": [
       "Don't use graph node colors as a new interface brand palette.",
-      "Don't treat the requested translucent-material experiment as already implemented.",
+      "Avoid translucent cards inside the inspector.",
       "Don't copy note titles or private workspace content into public design examples.",
       "Don't turn current layout defects or nested evidence cards into prescribed reusable patterns."
     ]

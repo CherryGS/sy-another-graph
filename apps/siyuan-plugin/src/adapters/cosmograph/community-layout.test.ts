@@ -40,16 +40,17 @@ describe("community analysis and rendering indices", () => {
       strength: 0.4,
       background: true,
     };
-    const config = layoutGroupingConfig(partition, grouping, 2);
+    const config = layoutGroupingConfig(partition, grouping, 2, "#1e1e1e");
     expect(config.pointClusterByFn!(0)).toBeUndefined();
     expect(config.pointClusterByFn!(1)).toBe(11);
     expect(config.simulationCluster).toBe(0.4);
-    expect(config.backgroundColor).toBe("#11121a00");
-    expect(layoutGroupingConfig(partition, grouping, 3).backgroundColor).toBe("#11121a");
-    const off = layoutGroupingConfig(partition, { ...grouping, mode: "off" }, 2);
+    expect(config.backgroundColor).toBe("#00000000");
+    expect(layoutGroupingConfig(partition, grouping, 3, "#ffffff").backgroundColor).toBe("#ffffff");
+    const off = layoutGroupingConfig(partition, { ...grouping, mode: "off" }, 2, "#1e1e1e");
+    expect(off.backgroundColor).toBe("#1e1e1e");
     expect(off.pointClusterBy).toBeUndefined();
     expect(off.simulationCluster).toBe(0);
-    expect(layoutGroupingConfig(undefined, grouping, 2).simulationCluster).toBe(0);
+    expect(layoutGroupingConfig(undefined, grouping, 2, "#1e1e1e").simulationCluster).toBe(0);
     expect(config).not.toHaveProperty("enableSimulation");
     expect(config).not.toHaveProperty("points");
   });

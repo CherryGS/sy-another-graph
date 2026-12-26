@@ -13,6 +13,7 @@ import type { CosmographConfig } from "@cosmograph/cosmograph";
 import { useVisibleTask } from "./use-visible-task";
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -45,6 +46,7 @@ import { hitTestPoint } from "./point-hit-test";
 import { labelNodeId, nodeLabelClass } from "./node-label-target";
 import { cn } from "@/shared/lib/utils";
 import type { CanvasNode, GraphCanvasProps } from "../../workbench/presentation/types";
+import { ThemeContext } from "@/shared/ui/theme";
 import "./canvas.css";
 
 export type {
@@ -55,7 +57,6 @@ export type {
 } from "../../workbench/presentation/types";
 
 const BASE_CONFIG: CosmographConfig = {
-  backgroundColor: "#11121a",
   enableSimulation: true,
   enableDrag: true,
   selectPointOnClick: false,
@@ -117,6 +118,7 @@ const noDiagnostics = () => null;
 
 export function CosmographCanvas(props: GraphCanvasProps) {
   const language = useLocale();
+  const theme = useContext(ThemeContext);
   const {
     nodes,
     edges,
@@ -192,8 +194,15 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     return renderCommunityPartition(groupingGraph, groupingPartition, prepared);
   }, [prepared, nodes, groupingGraph, groupingPartition]);
   const communityConfig = useMemo(
-    () => layoutGroupingConfig(communityPartition, grouping, settings.dimensions),
-    [communityPartition, grouping, settings.dimensions],
+    () => ({
+      ...layoutGroupingConfig(communityPartition, grouping, settings.dimensions, theme?.background),
+      ...(theme?.mode === "light" && {
+        focusedPointRingColor: "#a56209",
+        outlinedPointRingColor: "#176184",
+        hoveredPointRingColor: "#197d9e",
+      }),
+    }),
+    [communityPartition, grouping, settings.dimensions, theme],
   );
   const communities = {
     pending: grouping?.pending,
@@ -300,6 +309,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         };
         const base: CosmographConfig = {
           ...BASE_CONFIG,
+          backgroundColor: getComputedStyle(document.body).backgroundColor,
           onClick: (index, _position, event) =>
             choose(
               index === undefined ? null : (owned?.displayed?.indexToId[index] ?? null),
@@ -716,7 +726,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
               </AlertDescription>
             </Alert>
           ) : (
-            <Badge variant="secondary">
+            <Badge variant="secondary" className="bg-background">
               {communities.pending
                 ? t(grouping?.mode === "sets" ? "grouping.matching" : "text.calculatingCommunities")
                 : communities.partition

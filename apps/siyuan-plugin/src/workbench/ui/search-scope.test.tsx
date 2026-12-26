@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { DEFAULT_FILTERS, type GraphFilters } from "../../modules/presets/filters";
 import { getGraphLookups, searchGraphNodes } from "../../core/graph/graph-lookups";
 import type { GraphNode } from "../../core/graph/types";
@@ -105,7 +105,6 @@ function SearchExample({
   count: number;
   onSelect?: ReturnType<typeof vi.fn>;
 }) {
-  const anchor = useRef<HTMLDivElement>(null);
   const [filters, setFilters] = useState({ ...structuredClone(DEFAULT_FILTERS), query: "" });
   const nodes = useMemo(
     () =>
@@ -127,11 +126,7 @@ function SearchExample({
     openDocument: vi.fn(),
     colorBy: "type",
   } as unknown as WorkbenchState;
-  return (
-    <div ref={anchor}>
-      <GraphSearch state={state} anchorRef={anchor} />
-    </div>
-  );
+  return <GraphSearch state={state} />;
 }
 
 it("makes matches beyond thirty reachable while bounding mounted rows per page", async () => {

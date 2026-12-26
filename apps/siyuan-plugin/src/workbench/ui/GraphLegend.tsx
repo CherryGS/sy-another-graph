@@ -1,7 +1,7 @@
 import { locale, t } from "../../shared/i18n/runtime";
 import { useLocale } from "../../shared/i18n/react";
 
-import { useId, useMemo, type RefObject } from "react";
+import { useId, useMemo } from "react";
 import { List } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
@@ -27,11 +27,9 @@ import {
 export function GraphLegend({
   nodes,
   searchOrigins,
-  anchorRef,
 }: {
   nodes: readonly GraphNode[];
   searchOrigins?: SearchOrigins;
-  anchorRef: RefObject<HTMLElement | null>;
 }) {
   useLocale();
   const titleId = useId();
@@ -55,17 +53,26 @@ export function GraphLegend({
 
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant="ghost" disabled={!nodes.length} />}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="toolbar"
+            size="sm"
+            className="max-narrow:w-7 max-narrow:px-1"
+            title={t("text.legend")}
+            disabled={!nodes.length}
+          />
+        }
+      >
         <List data-icon="inline-start" />
-        {t("text.legend")}
+        <span className="max-narrow:sr-only">{t("text.legend")}</span>
       </PopoverTrigger>
       <PopoverContent
-        anchor={anchorRef}
-        align="start"
+        align="end"
         aria-labelledby={titleId}
         className="legend-popover w-[min(20rem,calc(100vw-1.5rem))] gap-0 p-0"
       >
-        <PopoverHeader className="px-3 py-3">
+        <PopoverHeader className="mb-2 border-b px-3 py-2">
           <PopoverTitle id={titleId}>{t("text.legend")}</PopoverTitle>
         </PopoverHeader>
         <ScrollArea

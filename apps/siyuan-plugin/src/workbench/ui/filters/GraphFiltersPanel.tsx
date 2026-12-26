@@ -253,7 +253,7 @@ export function GraphFiltersPanel({
     >
       <SheetTitle className="sr-only">{state.filterPresets.activeName}</SheetTitle>
       <SheetDescription className="sr-only">{t("filter.editorDescription")}</SheetDescription>
-      <div className="flex min-h-0 w-11 shrink-0 flex-col items-center gap-2 py-2">
+      <div className="flex min-h-0 w-11 shrink-0 flex-col items-center gap-1 py-1 text-muted-foreground">
         <Button
           ref={backRef}
           data-filter-editor-back
@@ -293,9 +293,11 @@ export function GraphFiltersPanel({
                     />
                   }
                 >
-                  <span className="flex rotate-180 items-center gap-1.5 [text-orientation:sideways] [writing-mode:vertical-rl]">
-                    <Icon className="rotate-90" />
-                    <span>{navLabel}</span>
+                  <span className="flex flex-col items-center gap-1.5">
+                    <Icon className="size-4" />
+                    <span className="text-xs [writing-mode:vertical-rl] [&:lang(en)]:rotate-180">
+                      {navLabel}
+                    </span>
                   </span>
                   {draft && (
                     <Badge className="absolute top-1 right-1 size-1.5 p-0">
@@ -329,7 +331,7 @@ export function GraphFiltersPanel({
       </div>
       {!collapsed && <Separator orientation="vertical" />}
       <div className={cn("min-h-0 min-w-0 flex-1 flex-col", collapsed ? "hidden" : "flex")}>
-        <SheetHeader className="gap-2 px-4 py-3">
+        <SheetHeader className="gap-1 px-2 py-1.5">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
@@ -358,7 +360,7 @@ export function GraphFiltersPanel({
             </Button>
           </div>
           <div className="flex items-center gap-2">
-            <h3 className="font-medium">{currentPage.title}</h3>
+            <h3 className="px-2 py-1 text-ui font-medium text-action">{currentPage.title}</h3>
             {currentPage.draft && <Badge variant="secondary">{t("filter.unapplied")}</Badge>}
           </div>
         </SheetHeader>
@@ -371,12 +373,12 @@ export function GraphFiltersPanel({
             className={cn("min-h-0 flex-1 flex-col", page === value ? "flex" : "hidden")}
           >
             <ScrollArea className="filter-scroll min-h-0 flex-1 overflow-hidden" data-scroll-panel>
-              <div className="p-4">{content}</div>
+              <div className="p-3">{content}</div>
             </ScrollArea>
           </section>
         ))}
         <Separator />
-        <SheetFooter className="max-h-[40%] gap-3 overflow-y-auto p-3" data-scroll-panel>
+        <SheetFooter className="max-h-[40%] gap-2 overflow-y-auto p-2" data-scroll-panel>
           {footer}
           <div className="grid grid-cols-2 gap-2">
             <FilterExplanation state={state} compact />

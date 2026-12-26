@@ -17,12 +17,11 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/shared/ui
 import { Field, FieldGroup, FieldLabel } from "@/shared/ui/field";
 import { Input } from "@/shared/ui/input";
 import { ScrollArea } from "@/shared/ui/scroll-area";
-import { Separator } from "@/shared/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import type { WorkbenchState } from "../../model/state";
 import { nodeColor } from "../../presentation/node-colors";
 import { nodeType } from "../../../core/scope/graph-model";
-import { NODE_TYPE_LABELS } from "../../presentation/graph-labels";
+import { NODE_TYPE_LABELS, nodeLocation } from "../../presentation/graph-labels";
 import { NodeRelations } from "./NodeRelations";
 import { NativePreviewButton } from "./NativePreviewButton";
 import { SearchOriginBadge } from "./SearchOriginBadge";
@@ -38,6 +37,7 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
   if (!node) return null;
   const layer = state.layeredLayout.layers?.distanceById.get(node.id);
   const nativeId = state.nativeBlockId(node.id);
+  const location = nodeLocation(node);
   const notebook = state.data?.notebooks.find((book) => book.id === node.notebook);
 
   return (
@@ -57,8 +57,9 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
             {nativeId ? (
               <NativePreviewButton
                 nativeId={nativeId}
+                title={t("text.hoverOverTheTitleToPreviewTheSource")}
                 variant="ghost"
-                className="h-auto min-w-0 flex-1 justify-start px-1 py-0.5"
+                className="h-7 min-w-0 flex-1 justify-start px-0.5 font-medium"
                 aria-label={t("text.openNodeSourceValue", { p0: node.label })}
                 onClick={() => state.openDocument(node.id)}
               >
@@ -85,13 +86,13 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
                   />
                 }
               >
-                <X />
+                <X className="text-muted-foreground" />
               </TooltipTrigger>
               <TooltipContent>{t("text.closeNodeDetails")}</TooltipContent>
             </Tooltip>
           </CardAction>
-          <CardDescription className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{NODE_TYPE_LABELS[nodeType(node)] ?? nodeType(node)}</Badge>
+          <CardDescription className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+            <span>{NODE_TYPE_LABELS[nodeType(node)] ?? nodeType(node)}</span>
             <SearchOriginBadge id={node.id} origins={state.searchOrigins} />
             {layer !== undefined && (
               <Badge variant="outline">
@@ -101,21 +102,22 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
               </Badge>
             )}
             {node.notebook && (
-              <span className="break-words">{notebook?.name ?? node.notebook}</span>
+              <span className="min-w-0 truncate" title={notebook?.name ?? node.notebook}>
+                · {notebook?.name ?? node.notebook}
+              </span>
             )}
           </CardDescription>
         </CardHeader>
         <ScrollArea data-scroll-panel className="min-h-0 flex-1">
-          <CardContent className="flex min-w-0 flex-col gap-4">
+          <CardContent className="flex min-w-0 flex-col gap-2.5">
             {state.searchOrigins && (
               <p className="text-xs text-muted-foreground">
                 {searchOriginDescription(node.id, state.searchOrigins)}
               </p>
             )}
-            {(node.humanPath || node.documentLabel) && (
+            {location && (
               <p className="break-words text-xs leading-relaxed text-muted-foreground">
-                {node.humanPath || node.documentLabel}
-                {node.heading && ` › ${node.heading}`}
+                {location}
               </p>
             )}
             {node.content &&
@@ -124,21 +126,25 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
                   {node.content}
                 </p>
               )}
-            <p className="text-xs text-muted-foreground">
-              {nativeId
-                ? t("text.hoverOverTheTitleToPreviewTheSource")
-                : t("text.thisNodeHasNoNativeContextAvailableFor")}
-            </p>
-            <Separator />
+            {!nativeId && (
+              <p className="text-xs text-muted-foreground">
+                {t("text.thisNodeHasNoNativeContextAvailableFor")}
+              </p>
+            )}
             <NodeRelations node={node} state={state} />
-            <Collapsible>
+            <Collapsible className="border-t pt-1">
               <CollapsibleTrigger
-                render={<Button variant="ghost" className="group w-full justify-between" />}
+                render={
+                  <Button
+                    variant="ghost"
+                    className="group h-7 w-full justify-between px-1 text-ui"
+                  />
+                }
               >
                 {t("text.nodeInformation")}
                 <ChevronDown
                   data-icon="inline-end"
-                  className="transition-transform group-data-open:rotate-180"
+                  className="motion-safe:transition-transform group-data-open:rotate-180"
                 />
               </CollapsibleTrigger>
               <CollapsibleContent>
@@ -162,12 +168,17 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
             </Collapsible>
             <Collapsible>
               <CollapsibleTrigger
-                render={<Button variant="ghost" className="group w-full justify-between" />}
+                render={
+                  <Button
+                    variant="ghost"
+                    className="group h-7 w-full justify-between px-1 text-ui"
+                  />
+                }
               >
                 {t("text.pathFinder")}
                 <ChevronDown
                   data-icon="inline-end"
-                  className="transition-transform group-data-open:rotate-180"
+                  className="motion-safe:transition-transform group-data-open:rotate-180"
                 />
               </CollapsibleTrigger>
               <CollapsibleContent>

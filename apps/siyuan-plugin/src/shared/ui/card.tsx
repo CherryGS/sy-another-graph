@@ -7,10 +7,9 @@ const cardVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-card ring-1 ring-foreground/10",
+        default: "rounded-none border-t bg-card",
         plain: "bg-transparent",
-        overlay:
-          "bg-overlay ring-1 ring-foreground/10 [backdrop-filter:var(--overlay-backdrop)] [--muted-foreground:var(--overlay-muted-foreground)]",
+        overlay: "rounded-none bg-background [--card-spacing:--spacing(3)] pt-0",
       },
     },
     defaultVariants: { variant: "default" },
@@ -40,7 +39,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card-header"
       className={cn(
-        "group/card-header @container/card-header grid auto-rows-min items-start gap-1 rounded-t-xl px-(--card-spacing) has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-(--card-spacing)",
+        "group/card-header @container/card-header grid auto-rows-min items-start gap-1 group-data-[variant=overlay]/card:items-center group-data-[variant=overlay]/card:border-b group-data-[variant=overlay]/card:py-2 px-(--card-spacing) has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-(--card-spacing)",
         className,
       )}
       {...props}
@@ -52,10 +51,7 @@ function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-title"
-      className={cn(
-        "font-heading text-base leading-snug font-medium group-data-[size=sm]/card:text-sm",
-        className,
-      )}
+      className={cn("font-heading text-sm leading-snug font-medium", className)}
       {...props}
     />
   );
@@ -65,7 +61,7 @@ function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn("text-ui text-muted-foreground", className)}
       {...props}
     />
   );

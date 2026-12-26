@@ -5,7 +5,7 @@
   min-height: 240px;
   overflow: hidden;
   isolation: isolate;
-  background: #11121a;
+  background: var(--background);
 }
 
 .ag-canvas__renderer {
@@ -47,11 +47,23 @@
   overflow-wrap: anywhere;
 }
 
-.ag-graph-label {
+/* The renderer injects a dark label fill and white attribution after mount.
+   Scope overrides to its container so changing theme also updates existing labels. */
+.ag-canvas__renderer [class*="style_module_cosmograph__"] {
+  --cosmograph-text-color: var(--foreground);
+}
+
+.ag-canvas__renderer [class*="style_module_attribution__"] {
+  color: var(--foreground);
+  right: var(--inspector-width, 0);
+  bottom: var(--inspector-height, 0);
+}
+
+.ag-canvas .ag-graph-label {
   max-width: 220px;
   overflow: hidden;
   border-radius: 4px;
-  background: var(--popover);
+  background: var(--background);
   color: var(--popover-foreground) !important;
   padding: 3px 6px;
   font-family: inherit;
@@ -59,8 +71,8 @@
   white-space: nowrap;
 }
 
-.ag-graph-label--hovered {
-  background: var(--accent);
+.ag-canvas .ag-graph-label--hovered {
+  background: var(--muted);
   color: var(--accent-foreground) !important;
 }
 
@@ -84,11 +96,11 @@
   position: absolute;
   max-width: 280px;
   transform: translate(-50%, -100%);
-  border: 1px solid #c1e5f1;
+  border: 1px solid var(--chosen-border);
   border-radius: 5px;
   padding: 3px 6px;
-  background: #122737ed;
-  color: #effaff;
+  background: var(--chosen-surface);
+  color: var(--chosen-text);
   font-family: inherit;
   font-size: 12px;
   line-height: 1.4;
@@ -100,14 +112,14 @@
 }
 
 .ag-canvas__chosen-label:focus-visible {
-  outline: 2px solid #f8cc84;
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
 .ag-canvas__chosen-label--spotlight {
-  border-color: #e5b777;
-  background: #332818ed;
-  color: #ffe0af;
+  border-color: var(--spotlight-border);
+  background: var(--spotlight-surface);
+  color: var(--spotlight-text);
 }
 
 /* Cosmos loses its dragged-point hover when an interactive label intercepts the pointer. */
@@ -124,7 +136,7 @@
   z-index: 3;
   max-width: min(280px, calc(100% - 24px));
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 7px 10px;
   background: var(--popover);
   color: var(--popover-foreground);

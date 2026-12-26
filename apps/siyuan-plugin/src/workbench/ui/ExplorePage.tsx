@@ -5,7 +5,6 @@ import { useMemo, useRef, useState } from "react";
 import type { CanvasContextTarget, CanvasNode } from "../presentation/types";
 import { Focus, Pause, Play, RotateCcw, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
-import { Badge } from "@/shared/ui/badge";
 import { Input } from "@/shared/ui/input";
 import { Field, FieldGroup, FieldLabel } from "@/shared/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
@@ -31,13 +30,12 @@ import { MentionNotice } from "../../modules/mentions/ui/MentionNotice";
 import { LayeredLayoutNotice } from "./appearance/LayeredLayoutNotice";
 
 const stageMessageClassName =
-  "stage-message absolute top-1/2 left-1/2 flex w-[min(22.5rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-lg border border-border bg-popover p-6 text-center text-popover-foreground";
+  "stage-message absolute top-1/2 left-1/2 flex w-[min(22.5rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 rounded-md bg-background p-3 text-center text-popover-foreground";
 
 export function ExplorePage({ active }: { active: boolean }) {
   useLocale();
   const state = useWorkbench();
   const { Renderer } = useWorkbenchServices();
-  const toolbarRef = useRef<HTMLDivElement>(null);
   const filterHostRef = useRef<HTMLElement>(null);
   const presetAnchorRef = useRef<HTMLSpanElement>(null);
   const [nodeMenu, setNodeMenu] = useState<{
@@ -73,52 +71,30 @@ export function ExplorePage({ active }: { active: boolean }) {
   return (
     <div className="explore-page flex size-full min-w-0 flex-col">
       <div
-        ref={toolbarRef}
-        className="exploration-toolbar flex flex-none flex-wrap items-start gap-x-4 gap-y-2.5 border-b border-border bg-background px-3 py-2.5 max-compact:gap-2 max-narrow:p-2"
+        className="exploration-toolbar flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b bg-background px-2 py-2 text-muted-foreground max-compact:gap-x-2"
         aria-label={t("text.graphActions")}
       >
-        <div className="search-tools flex min-w-0 max-w-full basis-full flex-wrap items-center gap-2 xl:min-w-max xl:basis-auto xl:grow xl:flex-nowrap">
-          <GraphSearch state={state} anchorRef={toolbarRef} />
+        <div className="search-tools flex min-w-0 max-w-full grow basis-84 flex-wrap items-center gap-2 max-lg:basis-full">
           <FilterPresetMenu
             state={state}
             editorHost={filterHostRef}
             presetAnchor={presetAnchorRef}
           />
-          <GraphLegend
-            nodes={view.nodes}
-            searchOrigins={state.searchOrigins}
-            anchorRef={toolbarRef}
-          />
+          <GraphSearch state={state} />
         </div>
         <div
-          className="neighborhood-tools flex min-w-0 flex-wrap items-center gap-2 max-narrow:gap-1.5"
+          className="neighborhood-tools flex min-w-0 flex-wrap items-center gap-1"
           aria-label={t("text.neighborhoodSettings")}
         >
-          <div className="flex shrink-0 items-center gap-1">
-            <Badge variant="secondary">
-              {t("selection.count", { count: state.chosenIds.length })}
-            </Badge>
-            {!!state.chosenIds.length && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("text.clearSelection")}
-                title={t("text.clearSelectionShiftDoubleClickTheBackground")}
-                onClick={state.clearChosen}
-              >
-                <X />
-              </Button>
-            )}
-          </div>
           {/* Inline-size containment would hide the translated label's intrinsic width. */}
           <FieldGroup className="w-max shrink-0 [container-type:normal]">
-            <Field orientation="horizontal" className="w-auto items-center">
-              <FieldLabel htmlFor="graph-depth" className="whitespace-nowrap">
+            <Field orientation="horizontal" className="w-auto items-center gap-1.5 pr-1">
+              <FieldLabel htmlFor="graph-depth" className="text-ui font-normal whitespace-nowrap">
                 {t("text.neighborhood")}
               </FieldLabel>
               <Input
                 id="graph-depth"
-                className="w-16 shrink-0"
+                className="h-7 w-13 shrink-0 px-1.5"
                 aria-label={t("text.neighborhoodDepth")}
                 type="number"
                 min="0"
@@ -130,8 +106,8 @@ export function ExplorePage({ active }: { active: boolean }) {
             </Field>
           </FieldGroup>
           <ToggleGroup
-            variant="outline"
-            spacing={0}
+            size="sm"
+            spacing={0.5}
             className="shrink-0"
             aria-label={t("text.traversalDirection")}
             value={[state.direction]}
@@ -150,11 +126,11 @@ export function ExplorePage({ active }: { active: boolean }) {
             </span>
           )}
         </div>
-        <div className="display-tools flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-4 gap-y-2.5">
-          <div className="flex shrink-0 items-center gap-4">
+        <div className="display-tools flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 max-narrow:gap-x-1">
+          <div className="flex shrink-0 items-center gap-2 max-narrow:gap-1">
             <ToggleGroup
-              variant="outline"
-              spacing={0}
+              size="sm"
+              spacing={0.5}
               aria-label={t("layout.mode")}
               value={[state.graphSettings.layoutMode]}
               onValueChange={([layoutMode]) => {
@@ -165,10 +141,10 @@ export function ExplorePage({ active }: { active: boolean }) {
               <ToggleGroupItem value="force">{t("layout.force")}</ToggleGroupItem>
               <ToggleGroupItem value="layered">{t("layout.layered")}</ToggleGroupItem>
             </ToggleGroup>
-            <Separator orientation="vertical" className="my-1" />
+            <Separator orientation="vertical" className="my-1.5" />
             <ToggleGroup
-              variant="outline"
-              spacing={0}
+              size="sm"
+              spacing={0.5}
               aria-label={t("text.graphDimension")}
               value={[String(state.graphSettings.dimensions)]}
               onValueChange={([value]) => {
@@ -184,7 +160,10 @@ export function ExplorePage({ active }: { active: boolean }) {
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
-          <GraphActions state={state} />
+          <div className="flex items-center gap-1">
+            <GraphLegend nodes={view.nodes} searchOrigins={state.searchOrigins} />
+            <GraphActions state={state} />
+          </div>
         </div>
       </div>
       <GraphNotices state={state} />
@@ -198,7 +177,8 @@ export function ExplorePage({ active }: { active: boolean }) {
       <div
         className={cn(
           "explore-layout relative min-h-0 min-w-0 flex-1",
-          hasInspector && "has-inspector",
+          hasInspector &&
+            "has-inspector [--inspector-width:--spacing(76)] max-narrow:[--inspector-height:50%] max-compact:[--inspector-width:min(18.75rem,48%)] max-narrow:[--inspector-width:0px]",
         )}
       >
         <section
@@ -285,43 +265,6 @@ export function ExplorePage({ active }: { active: boolean }) {
               </EmptyContent>
             </Empty>
           )}
-          <div
-            className="canvas-controls absolute right-3 bottom-8 flex items-center gap-0.5 rounded-lg border border-border bg-card p-[3px] shadow-canvas-controls"
-            role="group"
-            aria-label={t("text.canvasLayoutControls")}
-          >
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("text.fitToCanvas")}
-              title={t("text.fitToCanvas")}
-              onClick={state.fit}
-            >
-              <Focus />
-            </Button>
-            {state.graphSettings.layoutMode === "layered" ? (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                disabled={!state.layeredLayout.layers}
-                aria-label={t("layout.rearrange")}
-                title={t("layout.rearrange")}
-                onClick={state.relayout}
-              >
-                <RotateCcw />
-              </Button>
-            ) : (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={state.paused ? t("text.resumeLayout") : t("text.pauseLayout")}
-                title={state.paused ? t("text.resumeLayout") : t("text.pauseLayout")}
-                onClick={() => state.setPaused(!state.paused)}
-              >
-                {state.paused ? <Play /> : <Pause />}
-              </Button>
-            )}
-          </div>
         </section>
         {state.inspectedEdge ? (
           <EdgeInspector
@@ -332,18 +275,71 @@ export function ExplorePage({ active }: { active: boolean }) {
           selected && <NodeInspector key={selected.id} state={state} />
         )}
       </div>
-      <footer className="graph-summary flex flex-none flex-wrap justify-between gap-x-3 gap-y-1 border-t border-border px-3 py-[7px] text-[11px] text-muted-foreground">
+      <footer className="graph-summary flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-1 text-xs text-muted-foreground">
         <span>
           {t("graph.counts", { nodes: view.nodes.length, edges: view.edges.length })}
           {filters.mentions !== "off" &&
             t("text.textMentionsValue2", { p0: state.mentionState.result.edges.length })}
         </span>
-        <span className="gesture-help max-compact:hidden">
+        <div className="flex shrink-0 items-center gap-0.5">
+          <span className={cn(state.chosenIds.length > 0 && "text-action")}>
+            {t("selection.count", { count: state.chosenIds.length })}
+          </span>
+          {!!state.chosenIds.length && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t("text.clearSelection")}
+              title={t("text.clearSelectionShiftDoubleClickTheBackground")}
+              onClick={state.clearChosen}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+        <span className="gesture-help ml-auto hidden xl:inline">
           {state.graphSettings.dimensions === 3
             ? t("text.dragTheBackgroundToRotateSpaceDragTo") + " "
             : ""}
           {t("text.shiftClickToSelectMultipleNodesShiftDrag")}
         </span>
+        <div
+          className="canvas-controls ml-auto flex shrink-0 items-center gap-0.5 xl:ml-0"
+          role="group"
+          aria-label={t("text.canvasLayoutControls")}
+        >
+          <Button
+            variant="toolbar"
+            size="icon-xs"
+            aria-label={t("text.fitToCanvas")}
+            title={t("text.fitToCanvas")}
+            onClick={state.fit}
+          >
+            <Focus />
+          </Button>
+          {state.graphSettings.layoutMode === "layered" ? (
+            <Button
+              variant="toolbar"
+              size="icon-xs"
+              disabled={!state.layeredLayout.layers}
+              aria-label={t("layout.rearrange")}
+              title={t("layout.rearrange")}
+              onClick={state.relayout}
+            >
+              <RotateCcw />
+            </Button>
+          ) : (
+            <Button
+              variant="toolbar"
+              size="icon-xs"
+              aria-label={state.paused ? t("text.resumeLayout") : t("text.pauseLayout")}
+              title={state.paused ? t("text.resumeLayout") : t("text.pauseLayout")}
+              onClick={() => state.setPaused(!state.paused)}
+            >
+              {state.paused ? <Play /> : <Pause />}
+            </Button>
+          )}
+        </div>
       </footer>
       <GraphContextMenu
         target={active && nodeMenu?.nodes === canvasNodes ? nodeMenu.target : null}

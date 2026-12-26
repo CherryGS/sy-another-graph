@@ -1,5 +1,5 @@
 import { t } from "../../shared/i18n/runtime";
-import type { GraphEdgeKind } from "../../core/graph/types";
+import type { GraphEdgeKind, GraphNode } from "../../core/graph/types";
 
 export const NODE_TYPE_LABELS: Record<string, string> = {
   get d() {
@@ -85,3 +85,10 @@ export const EDGE_KIND_LABELS: Record<GraphEdgeKind, string> = {
     return t("text.relationField");
   },
 };
+
+/** A root document's path usually repeats the title directly above it. */
+export function nodeLocation(node: GraphNode) {
+  const path = node.humanPath || node.documentLabel;
+  const location = path === node.label || path === "/" + node.label ? undefined : path;
+  return [...new Set([location, node.heading].filter(Boolean))].join(" › ");
+}

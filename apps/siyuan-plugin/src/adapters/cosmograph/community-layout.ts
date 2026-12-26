@@ -35,12 +35,13 @@ export function layoutGroupingConfig(
   partition: CommunityPartition | undefined,
   grouping: GraphGrouping | undefined,
   dimensions: 2 | 3,
+  background: string | undefined,
 ): CosmographConfig {
   const active = !!grouping && grouping.mode !== "off" && !!partition;
   return {
     ...communityLayoutConfig(active ? partition : undefined),
     simulationCluster: active ? (grouping?.strength ?? 0) : 0,
-    backgroundColor: active && grouping?.background && dimensions === 2 ? "#11121a00" : "#11121a",
+    backgroundColor: active && grouping?.background && dimensions === 2 ? "#00000000" : background,
   };
 }
 

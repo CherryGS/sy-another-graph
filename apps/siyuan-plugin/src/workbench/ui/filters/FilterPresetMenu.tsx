@@ -243,8 +243,9 @@ export function FilterPresetMenu({
               <Button
                 ref={editorTriggerRef}
                 data-filter-editor-trigger
-                variant="outline"
-                className="min-w-0 max-w-[min(14rem,100%)]"
+                variant="toolbar"
+                size="sm"
+                className="min-w-0 max-w-44"
                 aria-label={t("text.graphFilterValueValue", {
                   p0: presets.activeName,
                   p1: presets.modified
@@ -289,8 +290,8 @@ export function FilterPresetMenu({
           render={
             <Button
               data-filter-presets-trigger
-              variant="outline"
-              size="icon"
+              variant="toolbar"
+              size="icon-sm"
               aria-label={t("text.filterPresets")}
               title={t("text.filterPresets")}
             />
@@ -314,7 +315,7 @@ export function FilterPresetMenu({
           className="filter-preset-scroll max-h-[min(32.5rem,var(--available-height))] [&_[data-slot=scroll-area-viewport]]:max-h-[min(32.5rem,var(--available-height))]"
           data-scroll-panel
         >
-          <div className="flex flex-col gap-2 p-2">
+          <div className="flex flex-col gap-1 p-1">
             <Button
               variant="ghost"
               className="w-full justify-start"
@@ -331,7 +332,7 @@ export function FilterPresetMenu({
                 {t("text.loadingPresets")}
               </div>
             ) : (
-              <ul className="flex flex-col gap-1" aria-label={t("text.filterPresetList")}>
+              <ul className="flex flex-col" aria-label={t("text.filterPresetList")}>
                 {presets.temporary && (
                   <li className="flex min-w-0 items-center gap-1">
                     <Button

@@ -34,9 +34,8 @@ export function NodeDisplayFilters({ state }: { state: WorkbenchState }) {
       <FieldSet className="gap-3">
         <FieldLegend variant="label">{t("text.nodeTypes")}</FieldLegend>
         <ToggleGroup
-          variant="outline"
           size="sm"
-          spacing={0}
+          spacing={1}
           className="w-full"
           aria-label={t("text.nodeTypes")}
           value={[filters.documentsOnly ? "documents" : filters.hiddenTypes.length ? "" : "all"]}

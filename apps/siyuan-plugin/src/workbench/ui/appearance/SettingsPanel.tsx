@@ -118,8 +118,8 @@ export function SettingsPanel({ state }: { state: WorkbenchState }) {
       <SheetTrigger
         render={
           <Button
-            variant="ghost"
-            size="icon"
+            variant="toolbar"
+            size="icon-sm"
             aria-label={t("text.graphSettings")}
             title={t("text.graphSettings")}
           />
@@ -135,7 +135,7 @@ export function SettingsPanel({ state }: { state: WorkbenchState }) {
           </SheetDescription>
         </SheetHeader>
         <Tabs defaultValue="appearance" className="flex min-h-0 flex-1 flex-col gap-0">
-          <TabsList activateOnFocus className="mx-4 mb-4">
+          <TabsList variant="line" activateOnFocus className="mx-4 mb-3 shrink-0">
             <TabsTrigger value="appearance">{t("settings.display")}</TabsTrigger>
             <TabsTrigger value="simulation">{t("text.forces")}</TabsTrigger>
             <TabsTrigger value="spatial">{t("text.3d")}</TabsTrigger>
@@ -188,7 +188,7 @@ export function SettingsPanel({ state }: { state: WorkbenchState }) {
                     <Field data-disabled={!state.showLabels}>
                       <FieldLabel id="label-density-label">{t("text.labelDensity")}</FieldLabel>
                       <ToggleGroup
-                        variant="outline"
+                        size="sm"
                         className="w-full"
                         aria-labelledby="label-density-label"
                         aria-describedby="label-density-description"
