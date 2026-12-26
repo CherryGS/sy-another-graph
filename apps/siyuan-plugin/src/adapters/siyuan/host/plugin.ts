@@ -35,7 +35,14 @@ export default class SiYuanGraphPlugin extends Plugin {
     const graphTitle = new GraphTabTitle(ownsMessage);
     this.graphTitle = graphTitle;
     this.addIcons(
-      '<symbol id="iconAtlasGraph" viewBox="0 0 24 24"><path d="m7 7 10 2M7 7l4 11m6-9-6 9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="6" r="3" fill="currentColor"/><circle cx="18" cy="9" r="3" fill="currentColor"/><circle cx="11" cy="19" r="3" fill="currentColor"/></symbol>',
+      `<symbol id="iconAtlasGraph" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M8.711 13.255L13.5 3.5" stroke="currentColor" stroke-width="2.05"/>
+        <path d="M10.967 15.829L21 12.45" stroke="currentColor" stroke-width="2.05"/>
+        <circle cx="13.5" cy="3.5" r="2.6"/>
+        <circle cx="21" cy="12.45" r="2.6"/>
+        <circle cx="6.75" cy="17.25" r="4.45" fill="none" stroke="currentColor" stroke-width="1.85"/>
+        <circle cx="6.75" cy="17.25" r="1.7"/>
+      </symbol>`,
     );
     this.addTab({
       type: TAB_TYPE,
