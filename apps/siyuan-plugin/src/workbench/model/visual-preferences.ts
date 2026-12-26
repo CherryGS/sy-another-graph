@@ -13,7 +13,7 @@ import {
 
 export const VISUAL_PREFERENCES_KEY = "sy-another-graph:appearance:v2";
 const LEGACY_KEY = "sy-another-graph:appearance:v1";
-export interface VisualPreferences {
+interface VisualPreferences {
   colorBy: GraphColorMode;
   pointSize: number;
   showLabels: boolean;

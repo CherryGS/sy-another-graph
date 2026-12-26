@@ -12,7 +12,7 @@ export interface ReferenceGraph {
   pairs: ReadonlyMap<string, readonly GraphEdge[]>;
   endpoints: Uint32Array;
 }
-export const referencePair = (source: number, target: number) => `${source}:${target}`;
+const referencePair = (source: number, target: number) => `${source}:${target}`;
 
 async function sortedDocuments(graph: CurrentGraph, visit: ReturnType<typeof workSlices>) {
   const docs: GraphNode[] = [];

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { deployPlugin } from "./lib/deployment.mjs";
 
 const workspace = process.argv[2];
 assert.ok(workspace, "Pass the explicitly selected SiYuan workspace path");
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repository = resolve(import.meta.dirname, "..");
 const distribution = resolve(repository, "apps/siyuan-plugin/dist");
 const target = deployPlugin({
   workspace,

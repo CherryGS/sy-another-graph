@@ -531,7 +531,7 @@ export function scopeGraph(
   return createViewProjector(graph).project(backgroundIds, chosenIds, hideIsolated);
 }
 
-export interface GraphViewProjector {
+interface GraphViewProjector {
   project(
     backgroundIds: ReadonlySet<string>,
     chosenIds: ReadonlySet<string>,

@@ -47,7 +47,7 @@ export interface FrameScheduler {
   frame(callback: () => void): number;
   cancelFrame(id: number): void;
 }
-export interface RendererDiagnostics {
+interface RendererDiagnostics {
   sessionId: string;
   configurations: number;
   dataRevisions: number;

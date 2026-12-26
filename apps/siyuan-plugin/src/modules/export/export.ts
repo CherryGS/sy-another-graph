@@ -9,7 +9,7 @@ export interface ExportFile {
 export interface GraphExportArtifact extends Omit<ExportFile, "url"> {
   json: string;
 }
-export type GraphExportWriter = (
+type GraphExportWriter = (
   artifact: GraphExportArtifact,
   signal?: AbortSignal,
 ) => Promise<ExportFile>;

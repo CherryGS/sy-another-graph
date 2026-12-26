@@ -5,7 +5,7 @@ export type MentionMode = "off" | "selected" | "all";
 export type { SourceTextBlock as MentionBlock } from "../../core/graph/source-text";
 export type { MentionEvidence } from "../../core/graph/types";
 
-export interface MentionScopeEntry {
+interface MentionScopeEntry {
   id: string;
   displayId: string;
   index: number;

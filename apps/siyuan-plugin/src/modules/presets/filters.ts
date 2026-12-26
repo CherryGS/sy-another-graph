@@ -7,14 +7,14 @@ import {
   type ExclusionPipeline,
 } from "../content-exclusions/pipeline-model";
 
-export interface MentionRules {
+interface MentionRules {
   mentions: MentionMode;
   excludedMentionPhrases: string[];
   excludedMentionPatterns: string[];
 }
 
 /** These controls do not change the source boundary or traversal topology. */
-export interface DisplayFilters {
+interface DisplayFilters {
   query: string;
   hideIsolated: boolean;
 }

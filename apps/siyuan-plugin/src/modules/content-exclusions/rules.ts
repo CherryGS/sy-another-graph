@@ -6,7 +6,7 @@ import {
 } from "../mentions/exclusions";
 import { normalizeKeyword, readExcludedPhrases } from "../mentions/keywords";
 
-export type ExclusionScope = "document" | "subtree";
+type ExclusionScope = "document" | "subtree";
 export interface ContentExclusionRule {
   kind: "id" | "text" | "regex";
   value: string;

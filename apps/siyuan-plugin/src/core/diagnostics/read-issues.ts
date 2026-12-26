@@ -10,7 +10,7 @@ export type ReadIssueCode =
   | "database-bindings"
   | "database-relations";
 
-export interface ReadIssueDetail {
+interface ReadIssueDetail {
   fields: Record<string, Failure>;
   openBlockId?: string;
   openLabel?: Failure;

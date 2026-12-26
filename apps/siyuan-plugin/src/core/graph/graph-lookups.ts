@@ -6,7 +6,7 @@ export interface GraphLike {
   readonly edges: readonly GraphEdge[];
 }
 
-export interface GraphLookups {
+interface GraphLookups {
   readonly byId: ReadonlyMap<string, GraphNode>;
   readonly byIndex: ReadonlyMap<number, GraphNode>;
   incidentEdges(index: number): readonly GraphEdge[];

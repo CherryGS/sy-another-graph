@@ -1,5 +1,5 @@
 /** Source membership is resolved before any display representation. */
-export interface ScopeSpec {
+interface ScopeSpec {
   notebook: string;
   scopeId: string;
   includeChildDocuments: boolean;

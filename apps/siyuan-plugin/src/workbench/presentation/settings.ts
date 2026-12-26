@@ -1,6 +1,6 @@
 import type { CosmographConfig } from "@cosmograph/cosmograph";
 
-export type LabelDensity = "standard" | "dense" | "high";
+type LabelDensity = "standard" | "dense" | "high";
 
 // Sampling and candidate limits both apply before label collision culling.
 const LABEL_DENSITY_CONFIG = {

@@ -20,7 +20,7 @@ const searchDefaults = (): GraphFilters => ({
   documentsOnly: false,
   hierarchy: true,
 });
-export interface TemporarySearch {
+interface TemporarySearch {
   snapshot: SearchGraphSnapshot;
   /** Original hits; ancestor context is derived from the current source data. */
   ids: ReadonlySet<string>;

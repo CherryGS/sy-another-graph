@@ -1,7 +1,7 @@
 import type { SourceTextBlock } from "./source-text";
 import type { ReadIssue } from "../diagnostics/read-issues";
 
-export interface NodeFacts {
+interface NodeFacts {
   id: string;
   label: string;
   notebook: string;

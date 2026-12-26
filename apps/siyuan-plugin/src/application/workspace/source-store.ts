@@ -8,7 +8,7 @@ export type GraphSource = (
   report: (progress: SourceProgress) => void,
 ) => Promise<GraphDataset>;
 
-export interface WorkspaceState {
+interface WorkspaceState {
   data: GraphDataset | null;
   revision: number;
   refreshing: boolean;

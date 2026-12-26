@@ -6,7 +6,7 @@ import {
   readExcludedPhrases,
 } from "./keywords";
 
-export const EXCLUDED_PATTERN_LIMIT = 128;
+const EXCLUDED_PATTERN_LIMIT = 128;
 export const EXCLUSION_BUILD_TIMEOUT_MS = 10_000;
 
 /** Persist separately so old literal /names/ never become regular expressions. */

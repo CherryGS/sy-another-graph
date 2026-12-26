@@ -2,7 +2,7 @@ import type { Cosmograph } from "@cosmograph/cosmograph";
 
 export type Dimensions = 2 | 3;
 export type Point2D = [number, number];
-export type Point3D = [number, number, number];
+type Point3D = [number, number, number];
 export type PointPosition = Point2D | Point3D;
 export type CameraState = NonNullable<ReturnType<Cosmograph["getCameraState"]>>;
 

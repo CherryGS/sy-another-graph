@@ -1,7 +1,7 @@
 /** A viewport-local distance field, with bounded resolution and bounded growth.
  * Empty space farther than the influence radius stays empty; interleaved groups
  * compete for nearby cells instead of covering one another with convex hulls. */
-export interface TerritoryRaster {
+interface TerritoryRaster {
   width: number;
   height: number;
   pixels: Uint8ClampedArray;

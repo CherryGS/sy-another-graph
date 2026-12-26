@@ -19,7 +19,7 @@ export type DiscoveryCommand = Omit<DiscoveryRequest, "endpoints"> & {
   requestId: number;
   endpoints?: Uint32Array;
 };
-export interface DiscoveryCandidate {
+interface DiscoveryCandidate {
   node: number;
   score: number;
   bestSeed: number;

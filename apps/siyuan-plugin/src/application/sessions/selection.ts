@@ -1,4 +1,4 @@
-export interface GraphSelection {
+interface GraphSelection {
   chosenIds: string[];
   inspectedId: string | null;
   multiple: boolean;

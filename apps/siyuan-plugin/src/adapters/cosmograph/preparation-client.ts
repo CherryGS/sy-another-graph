@@ -8,7 +8,7 @@ import {
 } from "./preparation-protocol";
 
 export const PREPARATION_TIMEOUT_MS = 60_000;
-export interface PreparationWorker {
+interface PreparationWorker {
   postMessage(message: PreparationRequest, transfer: ArrayBuffer[]): void;
   addEventListener(type: "message" | "error" | "messageerror", listener: EventListener): void;
   removeEventListener(type: "message" | "error" | "messageerror", listener: EventListener): void;

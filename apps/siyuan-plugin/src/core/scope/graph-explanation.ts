@@ -74,7 +74,7 @@ export function explainNode(
   return result;
 }
 
-export interface RelationExplanation {
+interface RelationExplanation {
   original: { kind: GraphEdgeKind; count: number; reason: Message }[];
   displayed: { kind: GraphEdgeKind; count: number; weight: number }[];
 }

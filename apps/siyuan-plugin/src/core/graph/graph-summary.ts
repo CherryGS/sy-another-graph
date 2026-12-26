@@ -1,7 +1,7 @@
 import { nodeType } from "../scope/graph-model";
 import type { GraphNode } from "./types";
 
-export type NodeTypeCounts = readonly (readonly [string, number])[];
+type NodeTypeCounts = readonly (readonly [string, number])[];
 
 const typeCountsCache = new WeakMap<readonly GraphNode[], NodeTypeCounts>();
 

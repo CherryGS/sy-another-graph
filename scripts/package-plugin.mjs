@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { collectRuntimeNotices } from "./lib/license-notices.mjs";
 import { packagePlugin } from "./lib/marketplace.mjs";
 
 const { values } = parseArgs({ options: { tag: { type: "string" } } });
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repository = resolve(import.meta.dirname, "..");
 const plugin = resolve(repository, "apps/siyuan-plugin");
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 const result = packagePlugin({

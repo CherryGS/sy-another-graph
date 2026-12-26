@@ -29,7 +29,7 @@ export interface PresetStore {
 }
 
 export const PRESET_LIMIT = 50;
-export const PRESET_NAME_LIMIT = 80;
+const PRESET_NAME_LIMIT = 80;
 const NATIVE_ID = /^\d{14}-[a-z0-9]{7}$/;
 const PRESET_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const hasControl = (value: string) =>

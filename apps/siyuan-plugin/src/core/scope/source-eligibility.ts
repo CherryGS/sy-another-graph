@@ -3,7 +3,7 @@ import type { GraphLike } from "../graph/graph-lookups";
 import { isBlock, isTypeHidden, nodeType } from "./filter-types";
 import type { NativeRelationSpec, ProjectionSpec } from "./rules";
 
-export interface SourceBoundary {
+interface SourceBoundary {
   scopeIds: ReadonlySet<string> | null;
   searchIds?: ReadonlySet<string>;
   excludedIds: ReadonlySet<string>;
@@ -50,7 +50,7 @@ export function displayRepresentative(
     : null;
 }
 
-export interface ProjectionContext {
+interface ProjectionContext {
   boundary: SourceBoundary;
   rules: ProjectionSpec & NativeRelationSpec;
 }

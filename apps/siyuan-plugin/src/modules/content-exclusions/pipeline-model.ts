@@ -1,6 +1,6 @@
 import type { GraphProjectionRules } from "../../core/scope/rules";
 
-export const EXCLUSION_STEPS = ["subtree", "document", "empty"] as const;
+const EXCLUSION_STEPS = ["subtree", "document", "empty"] as const;
 export type ExclusionStep = (typeof EXCLUSION_STEPS)[number];
 export interface ExclusionPipeline {
   order: ExclusionStep[];

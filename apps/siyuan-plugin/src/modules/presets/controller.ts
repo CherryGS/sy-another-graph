@@ -19,7 +19,7 @@ import {
   type PresetStore,
 } from "./model";
 
-export interface PresetPort {
+interface PresetPort {
   load(): Promise<PresetStore | null>;
   save(store: PresetStore): Promise<PresetStore | null>;
   dispose(): void;

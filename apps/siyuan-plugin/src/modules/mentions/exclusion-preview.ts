@@ -12,7 +12,7 @@ export interface MentionNameSource {
   title: string;
   ial: string;
 }
-export interface ExclusionPreviewRow {
+interface ExclusionPreviewRow {
   id: string;
   name: string;
   keyword: string;

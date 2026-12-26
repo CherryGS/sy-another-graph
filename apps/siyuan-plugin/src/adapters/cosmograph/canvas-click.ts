@@ -1,6 +1,6 @@
 import type { CanvasSelectEvent } from "../../workbench/presentation/types";
 
-export type CanvasClick =
+type CanvasClick =
   | { kind: "inspect"; id: string | null; event: CanvasSelectEvent }
   | { kind: "open"; id: string }
   | { kind: "none" };

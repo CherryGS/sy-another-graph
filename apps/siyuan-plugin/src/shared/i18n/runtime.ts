@@ -2,8 +2,8 @@ import { createInstance } from "i18next";
 import zhCN from "./zh-CN.json";
 import en from "./en.json";
 
-export type Locale = "zh-CN" | "en";
-export type TranslationKey = keyof typeof en;
+type Locale = "zh-CN" | "en";
+type TranslationKey = keyof typeof en;
 
 export function normalizeLocale(value: unknown): Locale {
   return typeof value === "string" && /^zh(?:[-_]|$)/i.test(value) ? "zh-CN" : "en";

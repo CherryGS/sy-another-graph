@@ -1,6 +1,6 @@
 import { isNativeBlockId } from "./scope-menu";
 
-export interface PreviewRect {
+interface PreviewRect {
   left: number;
   top: number;
   width: number;

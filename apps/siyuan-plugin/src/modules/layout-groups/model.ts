@@ -50,7 +50,7 @@ export function validSetName(value: string): boolean {
   return name.length > 0 && name.length <= 80 && !/[\p{Cc}]/u.test(name);
 }
 
-export function normalizeSetRules(rules: readonly SetRule[]): SetRule[] {
+function normalizeSetRules(rules: readonly SetRule[]): SetRule[] {
   const entries = new Map<string, SetRule>();
   for (const rule of rules) {
     const normalized = {
@@ -64,7 +64,7 @@ export function normalizeSetRules(rules: readonly SetRule[]): SetRule[] {
     .map(([, rule]) => rule);
 }
 
-export function readSetRules(value: unknown): SetRule[] | null {
+function readSetRules(value: unknown): SetRule[] | null {
   if (!Array.isArray(value) || value.length > SET_RULE_LIMIT) return null;
   let patterns = 0;
   for (const rule of value) {
