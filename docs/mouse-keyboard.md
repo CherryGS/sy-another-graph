@@ -1,6 +1,6 @@
 # Mouse and keyboard
 
-[User guide](user-guide.md) · [简体中文](mouse-keyboard_zh_CN.md)
+[Features](../README.md) · [Settings and limits](user-guide.md) · [简体中文](mouse-keyboard_zh_CN.md)
 
 These controls apply to Another Graph. SiYuan editor shortcuts still follow SiYuan's settings. Mouse actions use the left button unless stated otherwise. Background means canvas without a node, label, or relationship under the pointer.
 

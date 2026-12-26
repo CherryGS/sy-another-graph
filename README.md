@@ -1,37 +1,67 @@
 # Another Graph
 
-See which SiYuan notes cite a document, trace a path between two notes, and open the paragraphs behind a link.
+Another Graph maps relationships between SiYuan documents and blocks. Inspect the source paragraphs behind a link, find the shortest path between two nodes, or build a temporary graph from SiYuan search results.
 
-[简体中文](README_zh_CN.md) · [User guide](docs/user-guide.md) · [Mouse & keyboard](docs/mouse-keyboard.md) · [Development](apps/siyuan-plugin/README.md)
+[简体中文](README_zh_CN.md) · [Settings and limits](docs/user-guide.md) · [Mouse and keyboard](docs/mouse-keyboard.md) · [Development](apps/siyuan-plugin/README.md)
 
-## Start with one note
+![Force layout with community regions, a highlighted neighborhood and links listed by direction](preview.jpg)
 
-Install and enable Another Graph from the marketplace in desktop SiYuan **3.8.3+**. Click the toolbar icon or press **Alt + Shift + G**. You can also choose **View in graph** from the context menu on a document title, a document tree entry or a block.
+## Opening the graph
 
-In this City Walk example from the test workspace, select **Route Plan** in graph search. The inspector lists outgoing and incoming links. Click **Riverside Trail** to see two references, one for the morning walk and one for the return trip.
+Install and enable the plugin from the marketplace in **SiYuan Desktop 3.8.3 or later**. The plugin reads the local index and leaves note content and relationship fields unchanged. The interface follows SiYuan’s English or Simplified Chinese language setting.
 
-![Route Plan with three hops highlighted and references listed by direction](preview.jpg)
+- **Open the graph** with the toolbar icon or **Alt + Shift + G** (**Option + Shift + G** on macOS).
+- **Set the scope** to a document or block by choosing **View in graph** from the context menu of a document tree entry, document title or block.
+- **Search within the graph** by title or ID to locate visible nodes without changing the scope.
 
-## Trace a path to another note
+## Nodes and relationships
 
-Route Plan has no direct reference to Old Pier. Expand **Path finder**, enter **Old Pier** and click **Find path**. The shortest path takes two steps through Riverside Trail. If several destinations share a title, use their locations to choose one.
+In document view, each document represents the references in its blocks. Enable individual block types to see connections between paragraphs.
 
-![Two steps from Route Plan through Riverside Trail to Old Pier](screenshots/path.jpg)
+| Relationship          | How to read it                                                                                                                                        |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Block reference       | The arrow points from the citing block to its target. A single link can represent several references in the same direction, each with its own source. |
+| Containment           | Dashed lines show the hierarchy of documents, child documents and blocks.                                                                             |
+| Database relationship | Links connect databases, entries and related content. The inspector shows the original endpoints.                                                     |
+| Text mention          | When enabled, dotted lines mark possible matches for document titles, names and aliases in the text.                                                  |
 
-## Compare starting points
+Click a node to see incoming and outgoing links in the inspector. Select a linked node in the list to see the records between the pair. Hover to preview a passage or click its source to open it in SiYuan. On the canvas, hover over overlapping links to separate them and click to keep the pair in view.
 
-**Shift-click** to add starting nodes. Switch to **Layered** to read the graph from left to right by distance from the nearest starting node. Change direction to follow citations or trace them back to their sources.
+![References in both directions between two documents and their source paragraphs](screenshots/evidence.jpg)
 
-![Hop layers starting at Route Plan](screenshots/layered.jpg)
+## Neighborhoods and shortest paths
 
-## Choose what to explore
+**Neighborhood** highlights nodes within a chosen number of hops. For references, **Along arrows** follows citations, **Against arrows** traces them back to their sources, and **Both ways** includes both directions. **Shift-click** to add or remove starting nodes.
 
-- **Focus on a project.** Limit the graph to a notebook, document or block. Preview which nodes and references would disappear if you excluded an archive. Save the filters as a preset.
-- **Start with a keyword.** Choose **Graph all results** in SiYuan search to see matches alongside their ancestors. Return to restore your previous filters.
-- **Organize the view.** Check text mentions against the original prose. Group nodes by community or custom rules and pin positions in the 2D or 3D force layout.
-- **Share a graph.** Export the visible graph as JSON. Check it for excerpts from your notes before sharing.
+**Path finder** starts at the node in the inspector and follows the current direction. Enter an exact title or ID for the destination. If titles repeat, choose by location. Each link counts as one hop regardless of the number of references it represents. A shortest path can extend beyond the highlighted neighborhood.
 
-The interface follows SiYuan's English or Simplified Chinese setting. Another Graph reads the local index and leaves your notes unchanged. The [user guide](docs/user-guide.md) covers the examples, controls and runtime requirements.
+![A two-hop path extending beyond a one-hop neighborhood](screenshots/path.jpg)
+
+## Layouts and grouping
+
+- **Force** supports 2D and 3D. Drag nodes to reposition them. Right-click a node and select **Pin position** to keep its position across presets and restarts in the same workspace.
+- **Grouping** detects communities from connections or uses custom sets defined by ID, title or regular expression. The force layout draws members of each group together. In 2D, you can also display group regions.
+- **Layered** places starting nodes in layer zero and arranges the rest from left to right by the fewest hops from any starting node. Unreachable nodes appear separately on the right.
+
+![Layered layout showing distance from the starting node in hops](screenshots/layered.jpg)
+
+## Filters and presets
+
+**Filter** limits the graph to a notebook, document or block. Node types and relationship types have separate controls. **Include child documents** determines which documents are in scope. **Containment** controls whether the graph draws parent-child links.
+
+Exclusions can remove a document’s content, omit an entire subtree or hide empty documents. Preview which nodes and links would disappear and which links would lose references before applying the rules. Save the scope, exclusions and grouping together as a preset.
+
+## Graphs from search results
+
+**Graph all results** in SiYuan’s search tab or dialog opens a temporary graph of all matches and their ancestors. Magenta rings mark matching nodes. In document view, the rings mark documents that represent matching blocks. **Return to previous configuration** restores the previous preset and any unsaved filter changes.
+
+![Temporary graph showing search matches, their ancestors and the control to restore the previous configuration](screenshots/search.jpg)
+
+## Appearance and export
+
+Use **Graph settings** to adjust node colors and sizes, label density, link width, opacity and arrowheads. Appearance preferences are stored locally, separately from presets.
+
+**Export current graph** saves visible nodes and links between them as JSON, including dimmed items. Check the file for note excerpts and IDs before sharing.
 
 ## Development
 
