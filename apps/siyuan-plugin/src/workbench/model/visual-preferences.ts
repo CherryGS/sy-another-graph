@@ -26,7 +26,7 @@ interface VisualPreferences {
 export function normalizeVisualPreferences(value: unknown): VisualPreferences {
   const candidate = value && typeof value === "object" ? (value as Partial<VisualPreferences>) : {};
   return {
-    colorBy: ["type", "branch", "notebook", "degree"].includes(candidate.colorBy ?? "")
+    colorBy: ["type", "branch", "notebook"].includes(candidate.colorBy ?? "")
       ? candidate.colorBy!
       : "type",
     pointSize:

@@ -14,6 +14,10 @@ export interface ExclusionImpact {
   previousIds: string[];
   removedIds: string[];
   retainedIds: string[];
+  /** Prefixes in result.ids preserve exact cumulative source exclusions, including
+   * out-of-scope ancestors and blocks hidden by type projection. */
+  start: number;
+  end: number;
 }
 
 /** Node exclusions run before derived mentions. Each stage sees earlier removals.
@@ -49,9 +53,12 @@ export function runExclusionPipeline(
       previousIds: [],
       removedIds: [],
       retainedIds: [],
+      start: excluded.size,
+      end: excluded.size,
     };
     steps.push(impact);
     if (!impact.enabled) continue;
+    const matched = new Set<string>();
     const hits = new Set(
       kind === "empty"
         ? initial.nodes
@@ -60,13 +67,16 @@ export function runExclusionPipeline(
         : matchContentExclusions(
             data,
             rules.filter((rule) => rule.scope === kind),
+            matched,
           ).ids,
     );
     if (!hits.size) continue;
-    const matched = new Set(
-      initial.nodes.filter((node) => hits.has(node.id)).map((node) => node.id),
+    impact.matchedIds = [...(kind === "empty" ? hits : matched)];
+    impact.previousIds = [...hits].filter(
+      (id) =>
+        (initial.sourceIds.has(id) && !current.sourceIds.has(id)) ||
+        (initial.eligibleIds.has(id) && !current.eligibleIds.has(id)),
     );
-    impact.previousIds = [...matched].filter((id) => !current.eligibleIds.has(id));
     let remove = hits;
     if (kind === "empty") {
       const candidates = new Set([...hits].filter((id) => current.eligibleIds.has(id)));
@@ -98,13 +108,11 @@ export function runExclusionPipeline(
       impact.retainedIds = [...candidates].filter((id) => !remove.has(id));
     }
     for (const id of remove) excluded.add(id);
+    impact.end = excluded.size;
     const next = projectGraph(data, projection, searchIds, excluded);
     impact.removedIds = current.nodes
       .filter((node) => !next.eligibleIds.has(node.id))
       .map((node) => node.id);
-    // Include indirect removals, such as database entities losing their last admitted source.
-    for (const id of impact.removedIds) matched.add(id);
-    impact.matchedIds = [...matched];
     current = next;
   }
   const removed = initial.nodes.filter((node) => !current.eligibleIds.has(node.id));

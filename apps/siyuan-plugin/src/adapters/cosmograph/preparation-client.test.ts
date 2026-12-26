@@ -13,7 +13,7 @@ function columns(): GraphColumns {
       notebook: ["book"],
       color: ["#123456"],
       branchColor: ["#123456"],
-      degreeColor: ["#123456"],
+      neighbors: new Uint32Array([0]),
       typeColor: ["#123456"],
       degree: new Float32Array([1]),
       accentedIndices: new Uint32Array([0]),

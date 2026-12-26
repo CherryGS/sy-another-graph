@@ -17,6 +17,7 @@ export interface ContentExclusionResult {
 export function matchContentExclusions(
   data: GraphLike,
   rules: readonly ContentExclusionRule[],
+  matched?: Set<string>,
 ): ContentExclusionResult {
   const subtrees = new Set<string>();
   const documents = new Set<string>();
@@ -35,6 +36,7 @@ export function matchContentExclusions(
   const titleMask = titleRules.reduce((mask, rule) => mask | rule.mask, 0);
   const titleMatches = new Map<string, number>();
   const add = (id: string, mask: number) => {
+    if (mask) matched?.add(id);
     if (mask & 1) documents.add(id);
     if (mask & 2) subtrees.add(id);
   };

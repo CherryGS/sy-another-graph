@@ -1,30 +1,40 @@
 import { message as msg, MessageError, isFailure } from "../../core/diagnostics/message";
 import { readPresetStore, type PresetStore } from "./model";
-import { WORKBENCH_PRESET_CHANNEL, type PresetRequest } from "./host-protocol";
+import { readPinStore, type PinStore } from "../layout/manual-pins";
+import { WORKBENCH_PRESET_CHANNEL } from "./host-protocol";
 
-interface Pending {
-  resolve: (store: PresetStore | null) => void;
+interface Pending<T> {
+  resolve: (store: T | null) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
 /** Correlated requests to the owned SiYuan host; no browser-local fallback. */
-export class PresetClient {
-  private readonly pending = new Map<string, Pending>();
+class WorkspaceClient<T> {
+  private readonly kind: "pin" | "preset";
+  private readonly parse: (input: unknown) => T | null;
+  private readonly pending = new Map<string, Pending<T>>();
   private closed = false;
   private readonly target: Window;
   private readonly timeout: number;
-  constructor(target: Window, timeout = 15_000) {
+  constructor(
+    target: Window,
+    kind: "pin" | "preset",
+    parse: (input: unknown) => T | null,
+    timeout = 15_000,
+  ) {
+    this.kind = kind;
+    this.parse = parse;
     this.target = target;
     this.timeout = timeout;
     target.addEventListener("message", this.onMessage);
   }
 
-  load(): Promise<PresetStore | null> {
-    return this.send({ type: "preset-load" });
+  load(): Promise<T | null> {
+    return this.send({ type: "load" });
   }
-  save(store: PresetStore): Promise<PresetStore | null> {
-    return this.send({ type: "preset-save", store });
+  save(store: T): Promise<T | null> {
+    return this.send({ type: "save", store });
   }
 
   dispose(): void {
@@ -37,9 +47,7 @@ export class PresetClient {
     this.pending.clear();
   }
 
-  private send(
-    payload: { type: "preset-load" } | { type: "preset-save"; store: PresetStore },
-  ): Promise<PresetStore | null> {
+  private send(payload: { type: "load" } | { type: "save"; store: T }): Promise<T | null> {
     if (this.closed || this.target.parent === this.target)
       return Promise.reject(new MessageError(msg("text.openTheGraphInASiyuanPluginTab")));
     const request = crypto.randomUUID();
@@ -50,7 +58,12 @@ export class PresetClient {
       }, this.timeout);
       this.pending.set(request, { resolve, reject, timer });
       try {
-        const message: PresetRequest = { channel: WORKBENCH_PRESET_CHANNEL, request, ...payload };
+        const message = {
+          channel: WORKBENCH_PRESET_CHANNEL,
+          request,
+          ...payload,
+          type: this.kind + "-" + payload.type,
+        };
         this.target.parent.postMessage(message, this.target.location.origin);
       } catch (error) {
         clearTimeout(timer);
@@ -72,7 +85,7 @@ export class PresetClient {
     const value = message as Record<string, unknown>;
     if (
       value.channel !== WORKBENCH_PRESET_CHANNEL ||
-      value.type !== "preset-response" ||
+      value.type !== this.kind + "-response" ||
       typeof value.request !== "string"
     )
       return;
@@ -83,10 +96,21 @@ export class PresetClient {
     if (value.ok === false && isFailure(value.error)) pending.reject(new MessageError(value.error));
     else if (value.ok === true && value.store === null) pending.resolve(null);
     else if (value.ok === true) {
-      const store = readPresetStore(value.store);
+      const store = this.parse(value.store);
       if (store) pending.resolve(store);
       else
         pending.reject(new MessageError(msg("text.thePresetFormatIsUnsupportedTheOriginalFile")));
     } else pending.reject(new MessageError(msg("text.siyuanReturnedAnInvalidPresetResponse")));
   };
+}
+
+export class PresetClient extends WorkspaceClient<PresetStore> {
+  constructor(target: Window, timeout?: number) {
+    super(target, "preset", readPresetStore, timeout);
+  }
+}
+export class PinClient extends WorkspaceClient<PinStore> {
+  constructor(target: Window, timeout?: number) {
+    super(target, "pin", readPinStore, timeout);
+  }
 }

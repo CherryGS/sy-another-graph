@@ -44,7 +44,7 @@ Turn all results from SiYuan native search into a graph, with ancestor context a
 
 ## Adjust the view and export
 
-Color nodes by type, branch, notebook, or degree. Tune labels and community clustering, display 2D community territories, and export the visible graph as JSON.
+Color nodes by type, branch, or notebook. Size them by distinct neighbors or degree, or use one size. Pin positions across presets, inspect overlapping links, and export the visible graph as JSON.
 
 ## Get started
 

@@ -1,6 +1,7 @@
 import type { GraphNode, Notebook } from "../../core/graph/types";
 import type { GraphLike } from "../../core/graph/graph-lookups";
 import { graphDegrees } from "../../core/graph/metrics";
+import { categoryColor } from "./node-colors";
 import { PALETTE } from "./palette";
 
 export interface CanvasNode extends GraphNode {
@@ -13,7 +14,7 @@ const notebookColors = new WeakMap<readonly Notebook[], ReadonlyMap<string, stri
 function colorsFor(notebooks: readonly Notebook[]): ReadonlyMap<string, string> {
   let colors = notebookColors.get(notebooks);
   if (!colors) {
-    colors = new Map(notebooks.map((book, index) => [book.id, PALETTE[index % PALETTE.length]]));
+    colors = new Map(notebooks.map((book) => [book.id, categoryColor(book.id)]));
     notebookColors.set(notebooks, colors);
   }
   return colors;
@@ -29,6 +30,7 @@ function styleNode(
     degree,
     color:
       colors.get(node.notebook) ??
+      (node.notebook ? categoryColor(node.notebook) : undefined) ??
       (node.entity === "database" || node.entity === "database-item" ? PALETTE[2] : PALETTE[0]),
   };
 }

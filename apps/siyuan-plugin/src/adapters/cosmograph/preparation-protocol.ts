@@ -30,7 +30,7 @@ export interface GraphColumns {
     notebook: string[];
     color: string[];
     branchColor: string[];
-    degreeColor: string[];
+    neighbors: Uint32Array<ArrayBuffer>;
     typeColor: string[];
     degree: Float32Array<ArrayBuffer>;
     accentedIndices: Uint32Array<ArrayBuffer>;
@@ -63,6 +63,7 @@ export type PreparationResponse =
 export function columnTransfers(columns: GraphColumns): ArrayBuffer[] {
   return [
     columns.points.degree.buffer,
+    columns.points.neighbors.buffer,
     columns.points.accentedIndices.buffer,
     ...Object.values(columns.links).map((column) => column.buffer),
   ];

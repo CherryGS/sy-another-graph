@@ -51,6 +51,7 @@ export function NodeInspector({ state }: { state: WorkbenchState }) {
                 background: nodeColor(
                   presentNode(node, state.currentGraph, state.data?.notebooks ?? []),
                   state.colorBy,
+                  state.graphSettings?.typeColors,
                 ),
               }}
             />

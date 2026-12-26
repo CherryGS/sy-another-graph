@@ -3,7 +3,7 @@ import { t } from "../../shared/i18n/runtime";
 import { presentNodes } from "../presentation/present-nodes";
 import { useMemo, useRef, useState } from "react";
 import type { CanvasContextTarget, CanvasNode } from "../presentation/types";
-import { Focus, Pause, Play, RotateCcw, X } from "lucide-react";
+import { Focus, Pause, PinOff, Play, RotateCcw, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Field, FieldGroup, FieldLabel } from "@/shared/ui/field";
@@ -48,13 +48,12 @@ export function ExplorePage({ active }: { active: boolean }) {
     () => presentNodes(view, data?.notebooks ?? []),
     [view, data?.notebooks],
   );
-  const highlightedIds = useMemo(
-    () =>
-      state.focus
-        ? view.nodes.filter((node) => state.focus!.has(node.index)).map((node) => node.id)
-        : undefined,
-    [state.focus, view.nodes],
-  );
+  const highlightedIds = useMemo(() => {
+    const neighborhood = state.focus
+      ? view.nodes.filter((node) => state.focus!.has(node.index)).map((node) => node.id)
+      : undefined;
+    return state.routeIds ? [...(neighborhood ?? []), ...state.routeIds] : neighborhood;
+  }, [state.focus, state.routeIds, view.nodes]);
   const notebookNames = useMemo(
     () => Object.fromEntries(data?.notebooks.map((book) => [book.id, book.name]) ?? []),
     [data],
@@ -64,10 +63,15 @@ export function ExplorePage({ active }: { active: boolean }) {
   const hasInspector = !!selected || !!state.inspectedEdge;
   const discoveryLabels = useMemo(() => {
     const candidate = state.discovery.candidate;
-    return candidate !== undefined && state.discovery.index
-      ? [...state.spotlightIds, state.discovery.index.documents[candidate].id]
-      : state.spotlightIds;
-  }, [state.spotlightIds, state.discovery.candidate, state.discovery.index]);
+    const labels = new Set(state.spotlightIds);
+    if (state.routeIds?.length) {
+      labels.add(state.routeIds[0]);
+      labels.add(state.routeIds[state.routeIds.length - 1]);
+    }
+    if (candidate !== undefined && state.discovery.index)
+      labels.add(state.discovery.index.documents[candidate].id);
+    return [...labels];
+  }, [state.spotlightIds, state.routeIds, state.discovery.candidate, state.discovery.index]);
   return (
     <div className="explore-page flex size-full min-w-0 flex-col">
       <div
@@ -161,7 +165,13 @@ export function ExplorePage({ active }: { active: boolean }) {
             </ToggleGroup>
           </div>
           <div className="flex items-center gap-1">
-            <GraphLegend nodes={view.nodes} searchOrigins={state.searchOrigins} />
+            <GraphLegend
+              nodes={canvasNodes}
+              searchOrigins={state.searchOrigins}
+              colorBy={state.colorBy}
+              typeColors={state.graphSettings.typeColors}
+              notebookNames={notebookNames}
+            />
             <GraphActions state={state} />
           </div>
         </div>
@@ -173,6 +183,22 @@ export function ExplorePage({ active }: { active: boolean }) {
         <Alert className="rounded-none py-2">
           <AlertDescription>{state.focusLabel}</AlertDescription>
         </Alert>
+      )}
+      {state.routeIds && (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 border-b bg-background py-1 text-xs"
+        >
+          {t("text.shortestPathStepsValue", { p0: state.routeIds.length - 1 })}
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            onClick={state.clearRoute}
+            aria-label={t("path.clear")}
+          >
+            <X />
+          </Button>
+        </div>
       )}
       <div
         className={cn(
@@ -195,36 +221,43 @@ export function ExplorePage({ active }: { active: boolean }) {
           />
           <ReadDiagnostics state={state} />
           {data && (
-            <Renderer
-              analysisGraph={state.currentGraph ?? view}
-              grouping={state.layoutGrouping.presentation}
-              layers={state.layeredLayout.layers}
-              relayoutRequest={state.relayoutRequest}
-              nodes={canvasNodes}
-              edges={view.edges}
-              notebookNames={notebookNames}
-              selectedId={state.selectedId}
-              chosenIds={state.chosenIds}
-              highlightedIds={state.discovery.spotlight?.ids ?? highlightedIds}
-              spotlightIds={discoveryLabels}
-              evidenceEdges={state.discovery.spotlight?.edges}
-              searchOrigins={state.searchOrigins}
-              active={active && !state.projecting}
-              colorBy={state.colorBy}
-              settings={state.graphSettings}
-              onSelect={state.setSelectedId}
-              onClearChosen={state.clearChosen}
-              onInspectEdge={state.inspectEdge}
-              onOpen={state.openDocument}
-              onContextMenu={(target) =>
-                setNodeMenu(target ? { target, nodes: canvasNodes } : null)
-              }
-              showLabels={state.showLabels}
-              showLinks={state.showLinks}
-              pointSize={state.pointSize}
-              paused={state.paused || panelScrolling}
-              fitRequest={state.fitRequest}
-            />
+            <div className={cn("size-full", state.hidePendingCanvas && "invisible")}>
+              <Renderer
+                analysisGraph={state.currentGraph ?? view}
+                grouping={state.layoutGrouping.presentation}
+                layers={state.layeredLayout.layers}
+                relayoutRequest={state.relayoutRequest}
+                nodes={canvasNodes}
+                edges={view.edges}
+                notebookNames={notebookNames}
+                selectedId={state.selectedId}
+                chosenIds={state.chosenIds}
+                manualPins={state.manualPins}
+                onPinPositions={state.changeManualPins}
+                highlightedIds={state.discovery.spotlight?.ids ?? highlightedIds}
+                routeIds={state.routeIds}
+                inspectedEdge={state.inspectedEdge}
+                onCloseEdge={state.closeEdge}
+                spotlightIds={discoveryLabels}
+                evidenceEdges={state.discovery.spotlight?.edges}
+                searchOrigins={state.searchOrigins}
+                active={active && !state.canvasPending}
+                colorBy={state.colorBy}
+                settings={state.graphSettings}
+                onSelect={state.setSelectedId}
+                onClearChosen={state.clearChosen}
+                onInspectEdge={state.inspectEdge}
+                onOpen={state.openDocument}
+                onContextMenu={(target) =>
+                  setNodeMenu(target ? { target, nodes: canvasNodes } : null)
+                }
+                showLabels={state.showLabels}
+                showLinks={state.showLinks}
+                pointSize={state.pointSize}
+                paused={state.paused || panelScrolling}
+                fitRequest={state.fitRequest}
+              />
+            </div>
           )}
           {state.loading && (
             <div className={stageMessageClassName} role="status">
@@ -281,10 +314,26 @@ export function ExplorePage({ active }: { active: boolean }) {
           {filters.mentions !== "off" &&
             t("text.textMentionsValue2", { p0: state.mentionState.result.edges.length })}
         </span>
+        {(state.pinStatus === "loadFailed" || state.pinStatus === "saveFailed") && (
+          <span className="text-destructive" role="alert">
+            {state.pinStatus === "loadFailed" ? t("pins.loadFailed") : t("pins.saveFailed")}
+          </span>
+        )}
         <div className="flex shrink-0 items-center gap-0.5">
           <span className={cn(state.chosenIds.length > 0 && "text-action")}>
             {t("selection.count", { count: state.chosenIds.length })}
           </span>
+          {!!state.manualPinIds.size && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t("pins.release", { count: state.manualPinIds.size })}
+              title={t("pins.release", { count: state.manualPinIds.size })}
+              onClick={() => state.changeManualPins(new Map(), null)}
+            >
+              <PinOff />
+            </Button>
+          )}
           {!!state.chosenIds.length && (
             <Button
               variant="ghost"
@@ -343,6 +392,15 @@ export function ExplorePage({ active }: { active: boolean }) {
       </footer>
       <GraphContextMenu
         target={active && nodeMenu?.nodes === canvasNodes ? nodeMenu.target : null}
+        pinned={!!nodeMenu && state.manualPinIds.has(nodeMenu.target.id)}
+        sessionOnly={state.pinStatus === "session"}
+        onUnpin={
+          state.graphSettings.layoutMode === "force" &&
+          state.pinStatus !== "loadFailed" &&
+          state.pinStatus !== "loading"
+            ? (id) => state.changeManualPins(new Map(), id)
+            : undefined
+        }
         onClose={() => setNodeMenu(null)}
       />
     </div>

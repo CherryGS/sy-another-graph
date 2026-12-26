@@ -4,6 +4,8 @@ import type { Cosmograph, CosmographConfig } from "@cosmograph/cosmograph";
 import type { GraphTableStore, UploadedGraph } from "./graph-tables";
 import type { PreparedGraph } from "./prepare-graph";
 import type { CanvasStats } from "../../workbench/presentation/types";
+import type { ManualPins } from "../../modules/layout/manual-pins";
+import { progressivePositions } from "./force-positions";
 import type { GraphEdge } from "../../core/graph/types";
 import type { CameraState, Dimensions } from "./geometry";
 import { sampleLayoutBuffer, type LayoutMetrics } from "./layout-sampler";
@@ -146,7 +148,17 @@ export class RendererSession {
   private fitDelay: number | undefined;
   private fitFrame: number | undefined;
   private refreshFrame: number | undefined;
-  private lastViewport: ViewportSnapshot | null = null;
+  // Follow the actual GPU tables even when React supersedes a queued configuration.
+  private gpuView = "";
+  private readonly cameras = new Map<string, ViewportSnapshot>();
+  private readonly fittedLayers = new Set<string>();
+  private readonly forcePositions = new Map<string, readonly number[]>();
+  private manualPins: ManualPins = new Map();
+  private onPinPositions?: (pins: ManualPins) => void;
+  private restorePins = false;
+  private get extent() {
+    return this.graph.getSimulationSpaceInfo()?.effectiveSize ?? LAYER_SPACE;
+  }
   // Keep latent Z through a later 2D projection, including subsequent data rebuilds.
   private coordinateStride: Dimensions = 2;
   private readonly diagnosticListeners = new Set<() => void>();
@@ -307,7 +319,17 @@ export class RendererSession {
           };
         }
         this.installed = undefined;
-        if (replacesTables && previousData && previousData.pointsCount > 0) {
+        const layered = config.enableSimulation === false;
+        const view = (layered ? "layer" : "force") + (config.spaceDimensions ?? 2);
+        const changingView = view !== this.gpuView;
+        const transfer = changingView || replacesTables;
+        if (
+          transfer &&
+          this.gpuView &&
+          previousData &&
+          previousData.pointsCount > 0 &&
+          this.graph.stats.pointsCount === previousData.pointsCount
+        ) {
           this.graph.pause();
           positionsBefore = captureNodePositions(
             this.graph,
@@ -315,9 +337,18 @@ export class RendererSession {
             this.coordinateStride,
           );
           viewportBefore = captureViewport(this.graph);
-          if (viewportBefore) this.lastViewport = viewportBefore;
+          if (viewportBefore) this.cameras.set(this.gpuView, viewportBefore);
+          if (this.gpuView.startsWith("force")) {
+            for (const [id, point] of positionsBefore) {
+              const old = this.forcePositions.get(id);
+              this.forcePositions.set(
+                id,
+                !this.graph.is3D && old?.length === 3 ? [point[0], point[1], old[2]] : point,
+              );
+            }
+          }
         }
-        const viewportToRestore = replacesTables ? this.lastViewport : null;
+        const viewportToRestore = transfer ? this.cameras.get(view) : null;
         if (data.pointsCount === 0) {
           await this.graph.reset(false);
           await this.drain();
@@ -412,6 +443,7 @@ export class RendererSession {
               if (!this.isCurrent(callbacks.revision)) return;
               try {
                 if (this.isInteractive) {
+                  if (dragMoved) this.saveMovedPins();
                   if (dragMoved)
                     this.publishDiagnostics({
                       dragCount: this.diagnosticState.dragCount + 1,
@@ -440,19 +472,53 @@ export class RendererSession {
           await this.drain();
           // The completed config references these tables, even when superseded meanwhile.
           await this.tables.commit(uploaded);
-          if (rebuildError) throw rebuildError;
-          if (!this.closed && replacesTables && (positionsBefore || viewportToRestore)) {
+          if (rebuildError) {
+            this.gpuView = "";
+            throw rebuildError;
+          }
+          if (!this.closed && layered && transfer) {
+            // Remember native coordinates before deterministic planes replace them.
+            // This also captures a first native Z when a 2D force view enters 3D layers.
+            const initial = captureNodePositions(this.graph, data.indexToId, this.coordinateStride);
+            for (const [id, point] of initial) {
+              const saved = this.forcePositions.get(id);
+              if (!saved) this.forcePositions.set(id, point);
+              else if (saved.length === 2 && point.length === 3)
+                this.forcePositions.set(id, [...saved, point[2]]);
+            }
+          }
+          this.gpuView = view;
+          if (
+            !this.closed &&
+            transfer &&
+            (positionsBefore ||
+              viewportToRestore ||
+              this.forcePositions.size ||
+              this.manualPins.size)
+          ) {
             // Finish continuity for this actual table revision even when another
             // update is queued. The next job must read matching IDs and coordinates.
             this.graph.pause();
-            this.graph.setPinnedPoints(this.chosenIndices(data));
-            if (positionsBefore)
+            this.graph.setPinnedPoints(this.fixedIndices(data, layered));
+            if (!layered) {
+              const { positions, restored } = progressivePositions(
+                data,
+                this.forcePositions,
+                this.manualPins,
+                this.extent,
+              );
+              restoreNodePositions(this.graph, data.indexToId, positions, this.coordinateStride);
+              restoredPointCount = restored;
+              this.restorePins = false;
+              if (replacesTables && restored) this.needsSimulationRestart = true;
+            } else if (!layout && positionsBefore) {
               restoredPointCount = restoreNodePositions(
                 this.graph,
                 data.indexToId,
                 positionsBefore,
                 this.coordinateStride,
               );
+            }
             if (viewportToRestore) restoreViewport(this.graph, viewportToRestore);
             // Programmatic zoom may enable simulation; keep it paused until the
             // current update applies the user/visibility controls.
@@ -492,7 +558,7 @@ export class RendererSession {
             dontRescale: true,
           });
           api.render(undefined, 0);
-          if (!this.currentLayout) this.needsFit = true;
+          if (!this.fittedLayers.has(view)) this.needsFit = true;
         }
         // Keep the last applied identity while awaiting new seeds/data. Appearance
         // changes must not erase drags or reapply a previously completed layout.
@@ -616,6 +682,7 @@ export class RendererSession {
   /** The custom Shift drag shares diagnostics and pause restoration with native dragging. */
   groupDragFinished(moved: boolean) {
     if (!this.hasData) return;
+    if (moved && this.active) this.saveMovedPins();
     if (moved && this.active)
       this.publishDiagnostics({
         dragCount: this.diagnosticState.dragCount + 1,
@@ -708,7 +775,8 @@ export class RendererSession {
       this.currentConfig = null;
       this.installed = undefined;
       this.currentLayout = undefined;
-      this.lastViewport = null;
+      this.cameras.clear();
+      this.forcePositions.clear();
       this.diagnosticListeners.clear();
       if (failures.length)
         throw new AggregateError(failures, t("text.failedToReleaseGraphResources"));
@@ -765,10 +833,31 @@ export class RendererSession {
       this.selectionDirty = false;
     }
     if (this.active && this.pinsDirty) {
-      const indices = this.chosenIndices(this.currentData);
+      const layered = this.currentConfig?.enableSimulation === false;
+      const indices = this.fixedIndices(this.currentData, layered);
+      if (!layered && this.restorePins) {
+        const positions = new Map<string, readonly number[]>();
+        const extent = this.extent;
+        for (const [id, pin] of this.manualPins)
+          if (this.currentData.idToIndex.has(id))
+            positions.set(
+              id,
+              pin.map((value) => value * extent),
+            );
+        if (positions.size)
+          restoreNodePositions(
+            this.graph,
+            this.currentData.indexToId,
+            positions,
+            this.coordinateStride,
+          );
+        this.restorePins = false;
+      }
       this.graph.setPinnedPoints(indices);
       this.publishDiagnostics({
-        chosenIds: indices.map((index) => this.currentData!.indexToId[index]),
+        chosenIds: this.chosenIndices(this.currentData).map(
+          (index) => this.currentData!.indexToId[index],
+        ),
         pinnedCount: indices.length,
       });
       this.pinsDirty = false;
@@ -789,6 +878,59 @@ export class RendererSession {
       this.installed = undefined;
       this.reportError(error);
     }
+  }
+
+  private fixedIndices(data: PreparedGraph, layered: boolean) {
+    const chosen = this.chosenIndices(data);
+    if (layered || !this.manualPins.size) return chosen;
+    const indices = new Set(chosen);
+    for (const id of this.manualPins.keys()) {
+      const index = data.idToIndex.get(id);
+      if (index !== undefined) indices.add(index);
+    }
+    return [...indices].sort((a, b) => a - b);
+  }
+
+  setManualPins(pins: ManualPins | undefined, onChange: (pins: ManualPins) => void) {
+    this.onPinPositions = onChange;
+    if (!pins || pins === this.manualPins) return;
+    this.manualPins = pins;
+    this.restorePins = pins.size > 0;
+    this.pinsDirty = true;
+    this.runControl(() => this.applyControls());
+  }
+
+  pin(id: string) {
+    if (this.isInteractive && this.currentData?.idToIndex.has(id)) this.saveMovedPins([id]);
+  }
+
+  private saveMovedPins(ids: Iterable<string> = this.manualPins.keys()) {
+    if (!this.currentData || this.currentConfig?.enableSimulation === false || !this.onPinPositions)
+      return;
+    const data = this.currentData;
+    const visible = [...ids].filter((id) => data.idToIndex.has(id));
+    if (!visible.length) return;
+    this.runControl(() => {
+      const dimensions = this.coordinateStride;
+      const positions = positionApi(this.graph).getPointPositions({ dimensions });
+      if (!positions || positions.length !== data.pointsCount * dimensions)
+        throw new MessageError(msg("text.nodeCoordinatesDoNotMatchTheGraphThe"));
+      const extent = this.extent;
+      const updates = new Map<string, readonly number[]>();
+      for (const id of visible) {
+        const offset = data.idToIndex.get(id)! * dimensions;
+        const point = positions.subarray(offset, offset + dimensions);
+        if (!point.every(Number.isFinite)) continue;
+        const pin = Array.from(point, (value) => Math.max(0, Math.min(1, value / extent)));
+        const previous = this.manualPins.get(id);
+        if (!this.graph.is3D && previous) {
+          if (previous.length === 3) pin[2] = previous[2];
+          else pin.length = 2;
+        }
+        if (!previous || pin.some((value, i) => value !== previous[i])) updates.set(id, pin);
+      }
+      if (updates.size) this.onPinPositions?.(updates);
+    });
   }
 
   private chosenIndices(data: PreparedGraph) {
@@ -877,6 +1019,7 @@ export class RendererSession {
           return;
         this.fitFrame = undefined;
         this.needsFit = false;
+        if (this.currentLayout) this.fittedLayers.add(this.gpuView);
         // Replace fitView's own readback with one shared by fitting and diagnostics.
         // These public coordinate-fit APIs change only the camera, not topology or alpha.
         this.runControl(() => {

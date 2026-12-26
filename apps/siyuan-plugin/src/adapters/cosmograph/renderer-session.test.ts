@@ -354,7 +354,7 @@ describe("fixed layered coordinates", () => {
     expect(h.graph.isSimulationRunning).toBe(false);
     await h.session.update(prepared, { enableSimulation: true });
     expect(h.graph.isSimulationRunning).toBe(true);
-    expect(h.graph.getPointPositions()?.[0]).toBe(150);
+    expect(h.graph.getPointPositions()?.[0]).toBe(100);
     await h.session.dispose();
   });
 
@@ -542,7 +542,8 @@ describe("renderer lifetime", () => {
     expect(replaced.layoutSampledAt).toBe(first.layoutSampledAt);
     expect(replaced.layoutSample).toBe(first.layoutSample);
     expect(replaced.layoutSpaceInfo).toBe(first.layoutSpaceInfo);
-    expect(h.graph.getSimulationSpaceInfo).toHaveBeenCalledTimes(1);
+    // Progressive placement reads the extent independently of Fit.
+    expect(h.graph.getSimulationSpaceInfo).toHaveBeenCalledTimes(2);
 
     h.session.fit();
     flushScheduledFrames(h);
@@ -553,7 +554,7 @@ describe("renderer lifetime", () => {
       layoutSnapshot: { count: 3 },
     });
     expect(h.session.getDiagnostics().layoutSpaceInfo).not.toBe(first.layoutSpaceInfo);
-    expect(h.graph.getSimulationSpaceInfo).toHaveBeenCalledTimes(2);
+    expect(h.graph.getSimulationSpaceInfo).toHaveBeenCalledTimes(3);
     await h.session.dispose();
   });
 
@@ -960,15 +961,15 @@ describe("renderer lifetime", () => {
     await h.session.dispose();
   });
 
-  it("keeps only the previous displayed layout instead of an archive of hidden nodes", async () => {
+  it("restores temporarily hidden nodes from the session by stable ID", async () => {
     const h = harness();
     await h.session.update(dataWithIds(["a", "b"]), {});
     h.graph.setPointPositions(new Float32Array([11, 22, 33, 44]));
     await h.session.update(dataWithIds(["b", "new"]), {});
     expect([...h.graph.getPointPositions()]).toEqual([33, 44, 120, 130]);
     await h.session.update(dataWithIds(["a", "b", "new"]), {});
-    expect([...h.graph.getPointPositions()]).toEqual([100, 110, 33, 44, 120, 130]);
-    expect(h.session.getDiagnostics().restoredPointCount).toBe(2);
+    expect([...h.graph.getPointPositions()]).toEqual([11, 22, 33, 44, 120, 130]);
+    expect(h.session.getDiagnostics().restoredPointCount).toBe(3);
     await h.session.dispose();
   });
 
@@ -1505,5 +1506,101 @@ describe("renderer lifetime", () => {
     await h.session.dispose();
     h.session.groupDragFinished(true);
     expect(h.session.getDiagnostics().dragCount).toBe(1);
+  });
+});
+
+describe("force continuity", () => {
+  it("captures native depth before a first 3D switch into layers", async () => {
+    const h = harness(),
+      rows = data();
+    await h.session.update(rows, { spaceDimensions: 2 });
+    await h.session.update(
+      rows,
+      { spaceDimensions: 3, enableSimulation: false },
+      { dimensions: 3, positions: new Float32Array([900, 1000, 1100, 1200, 1300, 1400]) },
+    );
+    await h.session.update(rows, { spaceDimensions: 3, enableSimulation: true });
+    expect([...h.graph.getPointPositions({ dimensions: 3 })]).toEqual([100, 110, 50, 120, 130, 51]);
+    await h.session.dispose();
+  });
+  it("keeps independent cameras, latent depth, force pause and layered placement", async () => {
+    const h = harness(),
+      rows = data();
+    h.session.controls(null, true);
+    await h.session.update(rows, { spaceDimensions: 3 });
+    flushScheduledFrames(h);
+    h.graph.setPointPositions(new Float32Array([40, 50, 60, 70, 80, 90]), { dimensions: 3 });
+    const camera = {
+      target: [10, 20, 30] as [number, number, number],
+      distance: 80,
+      azimuth: 1,
+      polar: 1,
+    };
+    h.graph.setCameraState(camera);
+    await h.session.update(rows, { spaceDimensions: 2 });
+    h.graph.setZoomLevel(6);
+    h.graph.setPointPositions(new Float32Array([41, 52, 60, 70, 80, 90]), { dimensions: 3 });
+    const layered = { spaceDimensions: 2 as const, enableSimulation: false };
+    const coords = { dimensions: 2 as const, positions: new Float32Array([120, 240, 360, 480]) };
+    await h.session.update(rows, layered, coords);
+    flushScheduledFrames(h);
+    h.graph.setZoomLevel(3);
+    await h.session.update(rows, { spaceDimensions: 3 });
+    expect(h.graph.getCameraState()).toEqual(camera);
+    expect([...h.graph.getPointPositions({ dimensions: 3 })]).toEqual([41, 52, 60, 70, 80, 90]);
+    await h.session.update(rows, { spaceDimensions: 2 });
+    expect(h.graph.getZoomLevel()).toBe(6);
+    await h.session.update(rows, layered, coords);
+    flushScheduledFrames(h);
+    expect(h.graph.getZoomLevel()).toBe(3);
+    expect(h.graph.isSimulationRunning).toBe(false);
+    await h.session.dispose();
+  });
+  it("places new points near known neighbors using source indices", async () => {
+    const h = harness();
+    await h.session.update(dataWithIds(["b"]), {});
+    const next = data("new");
+    next.indexToNode[0].index = 25;
+    next.indexToNode[1].index = 63;
+    next.indexToEdge[0].source = 25;
+    next.indexToEdge[0].target = 63;
+    await h.session.update(next, {});
+    const [x, y, bx, by] = h.graph.getPointPositions();
+    expect([bx, by]).toEqual([100, 110]);
+    expect(Math.hypot(x - bx, y - by)).toBeCloseTo(16);
+    expect(h.graph.start).toHaveBeenCalledWith(0.3);
+    await h.session.dispose();
+  });
+  it("restores manual pins without selection and only records force moves at drag completion", async () => {
+    const h = harness(),
+      changed = vi.fn(),
+      rows = data();
+    h.session.setManualPins(
+      new Map([
+        ["a", [0.25, 0.5, 0.75]],
+        ["hidden", [0, 0]],
+      ]),
+      changed,
+    );
+    h.session.controls(null, true, [], ["b"]);
+    await h.session.update(rows, {});
+    expect(h.graph.setPinnedPoints).toHaveBeenLastCalledWith([0, 1]);
+    expect(h.session.getDiagnostics().chosenIds).toEqual(["b"]);
+    expect(h.graph.selectPoints).toHaveBeenLastCalledWith([1], false, true);
+    expect([...h.graph.getPointPositions()].slice(0, 2)).toEqual([1024, 2048]);
+    const config = h.configurations[0];
+    const event = { dx: 1, dy: 0 } as Parameters<NonNullable<CosmographConfig["onDrag"]>>[0];
+    config.onDragStart?.(event);
+    h.graph.setPointPositions(new Float32Array([2048, 2048, 120, 130]));
+    config.onDrag?.(event);
+    expect(changed).not.toHaveBeenCalled();
+    config.onDragEnd?.(event);
+    expect(changed).toHaveBeenCalledWith(new Map([["a", [0.5, 0.5, 0.75]]]));
+    h.session.controls(null, true, [], ["a"]);
+    h.session.setManualPins(new Map(), changed);
+    expect(h.graph.setPinnedPoints).toHaveBeenLastCalledWith([0]);
+    h.session.controls(null, true);
+    expect(h.graph.setPinnedPoints).toHaveBeenLastCalledWith([]);
+    await h.session.dispose();
   });
 });

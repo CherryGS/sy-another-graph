@@ -551,6 +551,7 @@ export function createViewProjector(graph: CurrentGraph): GraphViewProjector {
   let candidates = graph.nodes;
   let edges = graph.edges;
   let connected: Set<number> | undefined;
+  let loops: Set<number> | undefined;
   let previous: GraphView | undefined;
   return {
     project(backgroundIds, chosenIds, hideIsolated) {
@@ -571,22 +572,39 @@ export function createViewProjector(graph: CurrentGraph): GraphViewProjector {
         connected = undefined;
       }
       let nodes = candidates;
+      let displayedEdges = edges;
       if (hideIsolated) {
         if (!connected) {
           connected = new Set<number>();
+          loops = undefined;
           for (const edge of edges) {
+            if (edge.source === edge.target) {
+              (loops ??= new Set()).add(edge.source);
+              continue;
+            }
             connected.add(edge.source);
             connected.add(edge.target);
           }
         }
-        nodes = candidates.filter((node) => connected!.has(node.index) || chosenIds.has(node.id));
+        const hiddenLoops = new Set<number>();
+        nodes = candidates.filter((node) => {
+          if (connected!.has(node.index) || chosenIds.has(node.id)) return true;
+          if (loops?.has(node.index)) hiddenLoops.add(node.index);
+          return false;
+        });
+        // Only a self-loop can lose an endpoint after this visibility pass.
+        if (hiddenLoops.size)
+          displayedEdges =
+            previous && sameSequence(previous.nodes, nodes)
+              ? previous.edges
+              : edges.filter((edge) => !hiddenLoops.has(edge.source));
       }
       const sameNodes = previous !== undefined && sameSequence(previous.nodes, nodes);
-      const sameEdges = previous !== undefined && sameSequence(previous.edges, edges);
+      const sameEdges = previous !== undefined && sameSequence(previous.edges, displayedEdges);
       if (sameNodes && sameEdges) return previous!;
       previous = {
         nodes: sameNodes ? previous!.nodes : nodes,
-        edges: sameEdges ? previous!.edges : edges,
+        edges: sameEdges ? previous!.edges : displayedEdges,
       };
       return previous;
     },

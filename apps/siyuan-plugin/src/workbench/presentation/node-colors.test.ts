@@ -37,12 +37,12 @@ describe("node colors", () => {
     expect(nodeColor({ ...node, path: "" }, "branch")).toBe(node.color);
   });
 
-  it("preserves notebook colors and uses a bounded degree scale independent of visible nodes", () => {
-    expect(nodeColor(node, "notebook")).toBe(node.color);
-    expect(nodeColor({ ...node, degree: 0 }, "degree")).toBe("#6586c9");
-    expect(nodeColor({ ...node, degree: 255 }, "degree")).toBe("#ed879a");
-    expect(nodeColor({ ...node, degree: 100_000 }, "degree")).toBe("#ed879a");
-    expect(nodeColor({ ...node, degree: NaN }, "degree")).toBe("#6586c9");
-    expect(nodeColor(node, "degree")).not.toBe(nodeColor({ ...node, degree: 30 }, "degree"));
+  it("keeps overrides independent of notebook and branch assignments", () => {
+    expect(nodeColor(node, "notebook", { d: "#000000" })).toBe(node.color);
+    expect(nodeColor(node, "type", { d: "#000000" })).toBe("#000000");
+    const colors = Array.from({ length: 100 }, (_, i) =>
+      nodeColor({ ...node, path: "/root/" + i + ".sy" }, "branch"),
+    );
+    expect(new Set(colors).size).toBeGreaterThan(95);
   });
 });

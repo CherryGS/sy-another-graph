@@ -6,6 +6,8 @@ import { defaultExclusionPipeline, type ExclusionContext } from "./pipeline-mode
 import { runExclusionPipeline } from "./pipeline";
 import { removableEmptyDocuments } from "./empty-forest";
 import { compactExclusionSource } from "./client";
+import { compareImpact, impactProjections } from "./impact";
+import { runSliced } from "../../shared/lib/work-slices";
 
 const doc = (
   id: string,
@@ -146,6 +148,123 @@ describe("empty-document minimum spanning forest", () => {
   });
 });
 describe("ordered exclusion impact", () => {
+  const display = { chosenIds: [], manualPinIds: new Set<string>(), hideIsolated: true };
+  it("distinguishes source losses from indirectly lost document representatives", async () => {
+    const data = graph([doc("A", 0), doc("P", 1, false, { blockType: "p", rootId: "A" })]);
+    const settings = context();
+    settings.searchIds = ["P"];
+    const result = runExclusionPipeline(
+      data,
+      [{ kind: "id", scope: "subtree", value: "P" }],
+      settings,
+    );
+    const { signal } = new AbortController();
+    const { before, after } = await impactProjections(data, settings, result, undefined, signal);
+    expect(await runSliced(compareImpact(data, before, after, display), signal)).toMatchObject({
+      documents: [],
+      blocks: ["P"],
+      removedIds: ["A"],
+      indirect: ["A"],
+      isolated: [],
+    });
+  });
+  it("compares scoped hidden sources, weights and newly hidden survivors per step and overall", async () => {
+    const data = graph(
+      [
+        doc("A", 0),
+        doc("B", 1),
+        doc("unrelated", 2),
+        ...["P", "Q", "outside"].map((id, i) =>
+          doc(id, 3 + i, false, { blockType: "p", rootId: "A" }),
+        ),
+      ],
+      [
+        [3, 1],
+        [4, 1],
+        [5, 1],
+        [0, 0],
+      ],
+    );
+    const settings = context();
+    settings.searchIds = ["A", "B", "P", "Q", "unrelated"];
+    const result = runExclusionPipeline(
+      data,
+      [
+        { kind: "id", scope: "subtree", value: "P" },
+        { kind: "id", scope: "document", value: "P" },
+        { kind: "id", scope: "document", value: "Q" },
+      ],
+      settings,
+    );
+    expect(result.steps?.[1]).toMatchObject({
+      matchedIds: ["P", "Q"],
+      previousIds: ["P"],
+      removedIds: [],
+    });
+    const check = async (i?: number) => {
+      const { signal } = new AbortController();
+      const { before, after } = await impactProjections(
+        data,
+        settings,
+        result,
+        i === undefined ? undefined : result.steps![i],
+        signal,
+      );
+      return runSliced(compareImpact(data, before, after, display), signal);
+    };
+    expect(await check(0)).toMatchObject({
+      blocks: ["P"],
+      documents: [],
+      removedIds: [],
+      isolated: [],
+      references: 1,
+      lost: [],
+      weaker: [{ source: "A", target: "B", kind: "reference", before: 2, after: 1 }],
+    });
+    expect(await check(1)).toMatchObject({
+      blocks: ["Q"],
+      isolated: ["A", "B"],
+      references: 1,
+      lost: [{ source: "A", target: "B", before: 1 }],
+      weaker: [],
+    });
+    expect(await check()).toMatchObject({
+      blocks: ["P", "Q"],
+      removedIds: [],
+      isolated: ["A", "B"],
+      references: 2,
+      lost: [{ source: "A", target: "B", before: 2 }],
+      weaker: [],
+    });
+  });
+  it("protects only surviving chosen and pinned identities and never double-counts isolates", async () => {
+    const data = graph(
+      ["A", "B", "C", "D", "E"].map((id, i) => doc(id, i)),
+      [
+        [0, 1],
+        [1, 2],
+        [1, 3],
+      ],
+    );
+    const settings = context();
+    const result = runExclusionPipeline(
+      data,
+      [{ kind: "id", scope: "document", value: "B" }],
+      settings,
+    );
+    const { signal } = new AbortController();
+    const { before, after } = await impactProjections(data, settings, result, undefined, signal);
+    expect(
+      await runSliced(
+        compareImpact(data, before, after, {
+          ...display,
+          chosenIds: ["C"],
+          manualPinIds: new Set(["A", "B"]),
+        }),
+        signal,
+      ),
+    ).toMatchObject({ documents: ["B"], removedIds: ["B"], isolated: ["D"], references: 3 });
+  });
   it("retains native anchors required by logical database/item terminals", () => {
     const data = graph([
       doc("anchor", 0, true),

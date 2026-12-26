@@ -138,11 +138,15 @@ Node colors depend on the coloring settings. Use arrows, the legend, and details
 
 ### Find a shortest path
 
+Each arrow on the highlighted route marks one step. Changing neighborhood depth keeps the route visible. Hover over overlapping links to separate them. Click a link to inspect the evidence for both directions, grouped by relationship type. Close the panel to release the pair, or use the × beside the step count to clear the route.
+
 Expand **Path finder** at the bottom of node details. Enter the target's **full title or ID**, then **Find path**. The target must be in the current computation scope.
 
 Select `Graph Theory`, choose Both ways, and target `Rust WASM`: the example has a one-hop path. With Along arrows, Graph Theory has no outgoing reference, so that route is unreachable. Paths also follow enabled relationships and exclusions.
 
 ## Read distances in layered layout
+
+Force layout remembers positions across filters for the session. Each layout has separate 2D and 3D views. In Force, right-click a node or label and choose **Pin position** to save its position across presets and restarts in this workspace. Clearing selection keeps manual pins. Pinning alone does not select a starting node.
 
 Force helps you browse overall structure. Layered shows distances from the selected starting nodes.
 
@@ -200,6 +204,8 @@ For example:
 ![Removing document contents versus an entire subtree](images/user-guide/exclusions-en.jpg)
 
 _This scope loses one node in the contents-only step and three in the subtree step: four in total. Counts belong to this example, not to the rules themselves._
+
+**Compare all steps** compares the draft with the same scope before document exclusions. Removing a hidden paragraph can reduce a link's weight without removing any displayed node. Check lost links, lost reference records, weaker links and newly hidden isolates separately. A self-loop alone counts as isolated. Selected and manually pinned nodes stay visible if still eligible.
 
 Each line accepts a full ID, title substring, or `/regex/`. Regex matches normalized titles case-insensitively; do not append flags after the closing slash. For example:
 
@@ -291,6 +297,8 @@ If pagination is reported as incomplete, do not treat partial results as every m
 **Filter → Node display** controls document/block types. A document can represent hidden blocks while its connections remain traceable to their original endpoints. **Hide isolated nodes** affects display without changing the neighborhood/path computation scope.
 
 **Graph settings** adjusts coloring, node size, labels, and force parameters. **Legend** explains current nodes and relationships. Reduce label density for an overview; select nodes for persistent labels and closer inspection.
+
+By default, size counts each distinct neighboring node once. You can choose degree or uniform size, customize type colors, or color by notebook or branch. Link weights scale widths independently by relationship type. Containment stays at its base width. Turn off **Scale link width by weight** for fixed widths.
 
 **Export current graph** downloads the visible graph as JSON, generating a temporary export file without creating SiYuan notes. **Refresh graph** rereads the workspace after note/index changes.
 

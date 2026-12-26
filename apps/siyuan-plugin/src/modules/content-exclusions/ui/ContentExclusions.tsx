@@ -28,6 +28,8 @@ import {
 } from "../pipeline-model";
 import { useContentExclusions } from "../use-content-exclusions";
 import { ExclusionStepCard } from "./ExclusionStepCard";
+import { ContentExclusionPreview } from "./ContentExclusionPreview";
+import type { ImpactOptions } from "../use-impact";
 
 const draftsFor = (rules: readonly ContentExclusionRule[]) => ({
   document: formatContentExclusionDraft(rules, "document"),
@@ -38,6 +40,7 @@ export function ContentExclusions({
   data,
   rules,
   context,
+  display,
   status,
   onApply,
   onPipelineChange,
@@ -49,6 +52,7 @@ export function ContentExclusions({
   data: GraphDataset | null;
   rules: readonly ContentExclusionRule[];
   context: ExclusionContext;
+  display: Omit<ImpactOptions, "context" | "result">;
   status: ReturnType<typeof useContentExclusions>;
   onApply: (rules: ContentExclusionRule[]) => void;
   onPipelineChange: (pipeline: ExclusionPipeline) => void;
@@ -87,6 +91,7 @@ export function ContentExclusions({
   const draftPreview = useContentExclusions(data, changed ? combined : null, 400, context);
   const preview = changed ? draftPreview : status;
   const result = combined ? preview.result : null;
+  const options = useMemo(() => ({ ...display, context, result }), [display, context, result]);
   const move = (id: string, destination: number) =>
     onPipelineChange(moveExclusionStep(context.pipeline, id, destination));
   const { listRef, drop, handle } = usePrioritySorting(move);
@@ -123,6 +128,7 @@ export function ContentExclusions({
               if (kind !== "empty") setDrafts((previous) => ({ ...previous, [kind]: value }));
             }}
             data={data}
+            options={options}
             impact={result?.steps?.find((step) => step.kind === kind)}
             pending={preview.pending}
             valid={!!combined && !preview.error}
@@ -149,6 +155,16 @@ export function ContentExclusions({
                 })
               : ""}
         </FieldDescription>
+        <ContentExclusionPreview
+          data={data}
+          options={options}
+          pending={preview.pending}
+          title={t("contentExclusions.previewTitle")}
+          onOpen={onOpen}
+          onLocate={onLocate}
+          canLocate={canLocate}
+          total
+        />
         <Button
           variant="outline"
           className="w-full"

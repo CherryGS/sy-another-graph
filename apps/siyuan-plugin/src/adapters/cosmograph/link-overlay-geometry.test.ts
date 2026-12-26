@@ -1,0 +1,38 @@
+import { expect, it } from "vitest";
+import { overlayStrokes, strokePath } from "./link-overlay-geometry";
+import type { GraphLike } from "../../core/graph/graph-lookups";
+
+const graph: GraphLike = {
+  nodes: ["a", "b", "c"].map((id, index) => ({
+    id,
+    index: index * 3,
+    label: id,
+    path: "",
+    notebook: "",
+  })),
+  edges: [
+    { source: 0, target: 3, kind: "reference", weight: 3 },
+    { source: 3, target: 0, kind: "reference", weight: 1 },
+    { source: 0, target: 3, kind: "hierarchy", weight: 1 },
+    { source: 6, target: 3, kind: "reference", weight: 1 },
+  ],
+};
+
+it("draws one ordered step per traversal and distinct curves for every visible direction and kind", () => {
+  const strokes = overlayStrokes(graph, ["a", "b", "c"], graph.edges[1]);
+  const route = strokes.filter((s) => s.route);
+  expect(route.map((s) => [s.a, s.b])).toEqual([
+    [0, 3],
+    [3, 6],
+  ]);
+  const curves = strokes.filter((s) => !s.route);
+  expect(curves.map((c) => c.edge)).toEqual(graph.edges.slice(0, 3));
+  expect(new Set(curves.map((c) => (c.a === 0 ? c.bend : -c.bend))).size).toBe(3);
+  expect(overlayStrokes(graph, ["a", "missing", "b"])).toEqual([]);
+});
+
+it("keeps the path outside endpoint hit areas and skips collapsed projections", () => {
+  expect(strokePath([0, 0], [100, 0], 0, 8, 10)).toMatch(/^M8 0Q50 0 90 0/);
+  expect(strokePath([0, 0], [2, 0], 30, 8, 10)).toBe("");
+  expect(strokePath([0, 0], [NaN, 0], 0, 8, 10)).toBe("");
+});

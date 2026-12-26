@@ -34,7 +34,13 @@ import { Slider } from "@/shared/ui/slider";
 import { Switch } from "@/shared/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
 import { GRAPH_SETTING_RANGES } from "../../presentation/settings";
-import type { GraphColorMode } from "../../presentation/node-colors";
+import { getNodeTypeCounts } from "../../../core/graph/graph-summary";
+import { NODE_TYPE_LABELS } from "../../presentation/graph-labels";
+import {
+  NODE_TYPE_COLORS,
+  nodeTypeColor,
+  type GraphColorMode,
+} from "../../presentation/node-colors";
 import type { WorkbenchState } from "../../model/state";
 
 export function SettingSlider({
@@ -96,6 +102,48 @@ export function SettingSwitch({
   );
 }
 
+function TypeColors({ state }: { state: WorkbenchState }) {
+  const { typeColors } = state.graphSettings;
+  const types = new Set([
+    ...Object.keys(NODE_TYPE_COLORS),
+    ...Object.keys(typeColors),
+    ...getNodeTypeCounts(state.view.nodes).map(([type]) => type),
+  ]);
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-medium">{t("settings.typeColors")}</summary>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {[...types].map((type) => (
+          <label key={type} className="flex items-center gap-2 text-sm">
+            <input
+              type="color"
+              className="size-7 shrink-0 cursor-pointer"
+              value={nodeTypeColor(type, typeColors)}
+              onChange={(event) =>
+                state.setGraphSettings({
+                  typeColors: { ...typeColors, [type]: event.target.value },
+                })
+              }
+            />
+            <span className="truncate">
+              {Object.hasOwn(NODE_TYPE_LABELS, type) ? NODE_TYPE_LABELS[type] : type}
+            </span>
+          </label>
+        ))}
+      </div>
+      <Button
+        className="mt-2"
+        variant="outline"
+        size="sm"
+        disabled={!Object.keys(typeColors).length}
+        onClick={() => state.setGraphSettings({ typeColors: {} })}
+      >
+        {t("settings.resetColors")}
+      </Button>
+    </details>
+  );
+}
+
 export function SettingsPanel({ state }: { state: WorkbenchState }) {
   useLocale();
   const settings = state.graphSettings;
@@ -153,7 +201,6 @@ export function SettingsPanel({ state }: { state: WorkbenchState }) {
                           { value: "type", label: t("text.byNodeType") },
                           { value: "branch", label: t("text.byDocumentBranch") },
                           { value: "notebook", label: t("text.byNotebook") },
-                          { value: "degree", label: t("text.byDegree") },
                         ]}
                         value={state.colorBy}
                         onValueChange={(value) => {
@@ -168,10 +215,43 @@ export function SettingsPanel({ state }: { state: WorkbenchState }) {
                             <SelectItem value="type">{t("text.byNodeType")}</SelectItem>
                             <SelectItem value="branch">{t("text.byDocumentBranch")}</SelectItem>
                             <SelectItem value="notebook">{t("text.byNotebook")}</SelectItem>
-                            <SelectItem value="degree">{t("text.byDegree")}</SelectItem>
                           </SelectGroup>
                         </SelectContent>
                       </Select>
+                    </Field>
+                    {state.colorBy === "type" && <TypeColors state={state} />}
+                    <Field>
+                      <FieldLabel htmlFor="node-sizing">{t("settings.sizeBy")}</FieldLabel>
+                      <Select
+                        items={[
+                          { value: "neighbors", label: t("settings.neighbors") },
+                          { value: "degree", label: t("text.byDegree") },
+                          { value: "uniform", label: t("settings.uniform") },
+                        ]}
+                        value={settings.sizeBy}
+                        onValueChange={(sizeBy) => {
+                          if (sizeBy === "neighbors" || sizeBy === "degree" || sizeBy === "uniform")
+                            state.setGraphSettings({ sizeBy });
+                        }}
+                      >
+                        <SelectTrigger id="node-sizing" className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="neighbors">{t("settings.neighbors")}</SelectItem>
+                            <SelectItem value="degree">{t("text.byDegree")}</SelectItem>
+                            <SelectItem value="uniform">{t("settings.uniform")}</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      {settings.sizeBy !== "uniform" && (
+                        <FieldDescription>
+                          {settings.sizeBy === "neighbors"
+                            ? t("settings.neighborsHelp")
+                            : t("settings.degreeHelp")}
+                        </FieldDescription>
+                      )}
                     </Field>
                     <SettingSlider
                       name={t("text.nodeSize")}
@@ -237,6 +317,12 @@ export function SettingsPanel({ state }: { state: WorkbenchState }) {
                       onChange={state.setShowLinks}
                     />
                     {parameter("linkWidth", t("text.linkWidth"))}
+                    <SettingSwitch
+                      id="weight-widths"
+                      name={t("settings.weightWidths")}
+                      checked={settings.weightWidths}
+                      onChange={(weightWidths) => state.setGraphSettings({ weightWidths })}
+                    />
                     {parameter("linkOpacity", t("text.linkOpacity"))}
                     <SettingSwitch
                       id="show-arrows"

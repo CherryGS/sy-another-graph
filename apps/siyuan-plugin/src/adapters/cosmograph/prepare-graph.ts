@@ -3,12 +3,18 @@ import { nodeType } from "../../core/scope/filter-types";
 import { message as msg, MessageError } from "../../core/diagnostics/message";
 import type { CosmographConfig } from "@cosmograph/cosmograph";
 import type { CanvasEdge, CanvasNode } from "../../workbench/presentation/types";
+import { LinkWidths } from "./link-widths";
+import { DEFAULT_GRAPH_SETTINGS, type GraphSettings } from "../../workbench/presentation/settings";
 import { nodeColor } from "../../workbench/presentation/node-colors";
 import { SEARCH_MATCH_RING_COLOR } from "../../workbench/presentation/search-origins";
 import { searchNodeOrigin, type SearchOrigins } from "../../modules/search/origins";
 import { EDGE_KINDS, type GraphEncoder, type GraphIPC } from "./preparation-protocol";
 
+type TableSettings = Pick<GraphSettings, "typeColors" | "weightWidths">;
+
 export interface PreparedGraph {
+  tableSettings?: TableSettings;
+  neighbors?: Uint32Array<ArrayBuffer>;
   /** Equal keys certify identical ordered table inputs, independent of UI evidence. */
   readonly pointKey: symbol;
   readonly linkKey: symbol;
@@ -31,6 +37,30 @@ function accented(id: string, origins?: SearchOrigins) {
   return origin === "match" || origin === "projected-match";
 }
 
+/** Dense indices let both directions and every kind share one numeric pair key. */
+async function countNeighbors(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  signal: AbortSignal,
+) {
+  const visit = workSlices(signal);
+  const dense = new Map<number, number>();
+  await visit(nodes.length, (i) => dense.set(nodes[i].index, i));
+  const counts = new Uint32Array(nodes.length);
+  const seen = new Set<number>();
+  await visit(edges.length, (i) => {
+    const a = dense.get(edges[i].source);
+    const b = dense.get(edges[i].target);
+    if (a === undefined || b === undefined || a === b) return;
+    const pair = Math.min(a, b) * nodes.length + Math.max(a, b);
+    if (seen.has(pair)) return;
+    seen.add(pair);
+    counts[a]++;
+    counts[b]++;
+  });
+  return counts;
+}
+
 /** Compare pre-encoding inputs, never IPC bytes (dictionary IDs vary by encode).
  * A source index can change while its dense row and persistent ID stay fixed. */
 async function reusableInputs(
@@ -38,12 +68,13 @@ async function reusableInputs(
   nodes: readonly CanvasNode[],
   edges: readonly CanvasEdge[],
   signal: AbortSignal,
+  settings: TableSettings,
   origins?: SearchOrigins,
 ) {
   if (nodes.length !== previous.pointsCount) return;
   const visit = workSlices(signal);
   let ids = true,
-    points = true,
+    points = previous.tableSettings?.typeColors === settings.typeColors,
     renumbered = false;
   await visit(nodes.length, (i) => {
     if (!ids) return;
@@ -109,6 +140,8 @@ async function encodeInputs(
   edges: readonly CanvasEdge[],
   signal: AbortSignal,
   encode: GraphEncoder,
+  neighbors: Uint32Array<ArrayBuffer>,
+  settings: TableSettings,
   searchOrigins?: SearchOrigins,
   only?: "points" | "links",
 ) {
@@ -119,7 +152,6 @@ async function encodeInputs(
   const notebook = new Array<string>(size);
   const color = new Array<string>(size);
   const branchColor = new Array<string>(size);
-  const degreeColor = new Array<string>(size);
   const typeColor = new Array<string>(size);
   const degree = new Float32Array(size);
   const accentedPointIndices: number[] = [];
@@ -143,8 +175,7 @@ async function encodeInputs(
     notebook[position] = node.notebook;
     color[position] = nodeColor(node, "notebook");
     branchColor[position] = nodeColor(node, "branch");
-    degreeColor[position] = nodeColor(node, "degree");
-    typeColor[position] = nodeColor(node, "type");
+    typeColor[position] = nodeColor(node, "type", settings.typeColors);
     degree[position] = Number.isFinite(node.degree) ? Math.max(0, node.degree) : 0;
   });
 
@@ -155,6 +186,7 @@ async function encodeInputs(
   const width = new Float32Array(edges.length);
   const style = new Uint8Array(edges.length);
   const indexToEdge: CanvasEdge[] = [];
+  const widths = new LinkWidths();
   let linkCount = 0;
   await visit(edges.length, (position) => {
     const edge = edges[position];
@@ -164,12 +196,12 @@ async function encodeInputs(
     if (from === undefined || to === undefined) return;
     sourceIndex[linkCount] = from;
     targetIndex[linkCount] = to;
-    const reference = edge.kind === "reference";
     const hierarchy = edge.kind === "hierarchy";
     colorIndex[linkCount] = EDGE_KINDS.indexOf(edge.kind);
-    weight[linkCount] = Number.isFinite(edge.weight) ? Math.max(1, edge.weight) : 1;
-    const emphasis = Math.min(1, Math.log2(weight[linkCount]) / 4);
-    width[linkCount] = reference ? 1.55 + emphasis * 0.8 : 0.95 + emphasis * 0.35;
+    weight[linkCount] = Number.isFinite(edge.weight)
+      ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, edge.weight))
+      : 1;
+    if (settings.weightWidths) widths.sample(edge.kind, weight[linkCount]);
     style[linkCount] = edge.kind === "text-mention" ? 2 : hierarchy ? 1 : 0;
     // Preserve the exact source edge, including self-loops and original provenance.
     indexToEdge.push(edge);
@@ -177,6 +209,9 @@ async function encodeInputs(
   });
 
   signal.throwIfAborted();
+  await visit(linkCount, (i) => {
+    width[i] = widths.width(indexToEdge[i].kind, settings.weightWidths ? weight[i] : 1);
+  });
   const ipc = await encode(
     {
       only,
@@ -186,7 +221,7 @@ async function encodeInputs(
         notebook,
         color,
         branchColor,
-        degreeColor,
+        neighbors: only === "links" ? new Uint32Array() : neighbors.slice(),
         typeColor,
         degree,
         accentedIndices: Uint32Array.from(accentedPointIndices),
@@ -217,6 +252,8 @@ export async function restoreGraphIPC(
     data.indexToEdge,
     signal,
     encode,
+    data.neighbors ?? (await countNeighbors(data.indexToNode, data.indexToEdge, signal)),
+    data.tableSettings ?? DEFAULT_GRAPH_SETTINGS,
     data.searchOrigins,
   );
   signal.throwIfAborted();
@@ -231,9 +268,24 @@ export async function prepareGraph(
   encode: GraphEncoder,
   searchOrigins?: SearchOrigins,
   previous?: PreparedGraph | null,
+  settings: TableSettings = DEFAULT_GRAPH_SETTINGS,
 ): Promise<PreparedGraph> {
   const started = performance.now();
-  const reuse = previous && (await reusableInputs(previous, nodes, edges, signal, searchOrigins));
+  const reuse =
+    previous && (await reusableInputs(previous, nodes, edges, signal, settings, searchOrigins));
+  // Link-only changes can change the point table even when degrees are unchanged.
+  const neighbors =
+    reuse?.links && previous?.neighbors
+      ? previous.neighbors
+      : await countNeighbors(nodes, edges, signal);
+  if (previous && reuse) {
+    if (reuse.points && neighbors !== previous.neighbors) {
+      await workSlices(signal)(nodes.length, (i) => {
+        if (neighbors[i] !== previous.neighbors?.[i]) reuse.points = false;
+      });
+    }
+    if (previous.tableSettings?.weightWidths !== settings.weightWidths) reuse.links = false;
+  }
   signal.throwIfAborted();
   if (previous && reuse?.points && reuse.links) {
     return {
@@ -247,10 +299,21 @@ export async function prepareGraph(
   }
   const only = reuse?.points ? "links" : reuse?.links ? "points" : undefined;
   const { ipc, id, indexToLabel, accentedPointIndices, indexToEdge, idToIndex } =
-    await encodeInputs(nodes, only === "points" ? [] : edges, signal, encode, searchOrigins, only);
+    await encodeInputs(
+      nodes,
+      only === "points" ? [] : edges,
+      signal,
+      encode,
+      neighbors,
+      settings,
+      searchOrigins,
+      only,
+    );
   const pointSource = previous && reuse?.points ? previous : null;
   const renderedEdges = only === "points" ? edges : indexToEdge;
   return {
+    tableSettings: settings,
+    neighbors,
     pointKey: pointSource?.pointKey ?? Symbol(),
     linkKey: previous && reuse?.links ? previous.linkKey : Symbol(),
     ipc,
@@ -263,9 +326,9 @@ export async function prepareGraph(
       accentedPointRingColor: SEARCH_MATCH_RING_COLOR,
       pointColorBy: "typeColor",
       pointColorStrategy: "direct",
-      pointSizeBy: "degree",
+      pointSizeBy: "neighbors",
       pointSizeStrategy: "auto",
-      pointIncludeColumns: ["notebook", "color", "branchColor", "degreeColor", "typeColor"],
+      pointIncludeColumns: ["notebook", "color", "branchColor", "degree", "neighbors", "typeColor"],
       linkSourceBy: "source",
       linkTargetBy: "target",
       linkSourceIndexBy: "sourceIndex",

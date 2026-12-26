@@ -29,6 +29,8 @@ import type { GraphColorMode } from "../presentation/node-colors";
 import type { GraphDirection } from "../../application/sessions/graph-engine";
 import { EMPTY_SELECTION, retainSelection, selectNode } from "../../application/sessions/selection";
 import { useGraphEngine } from "./use-graph-engine";
+import { useRoute } from "./use-route";
+import { useManualPins } from "./use-manual-pins";
 import { useLayeredLayout } from "./use-layered-layout";
 import { useDiscovery } from "./use-discovery";
 import { ExplorationRequest } from "../../application/sessions/exploration-request";
@@ -102,8 +104,9 @@ export function useWorkbenchState() {
   const [toast, setToast] = useState<Failure>("");
   const [selection, setSelection] = useState({ ...EMPTY_SELECTION });
   const [inspectedEdge, setInspectedEdge] = useState<{
-    graph: CurrentGraph;
-    edge: GraphEdge;
+    source: string;
+    target: string;
+    kind: GraphEdge["kind"];
   } | null>(null);
   const [depth, setDepthState] = useState(1);
   const [direction, setDirection] = useState<GraphDirection>("both");
@@ -219,6 +222,14 @@ export function useWorkbenchState() {
     contentExclusions.excludedIds,
   );
   const { graph: baseGraph, pending: projecting } = projection;
+  // A pending projection can leave the previous canvas mounted. Only a refresh
+  // within the same scope may keep that noninteractive image on screen.
+  const boundary = useMemo(
+    () => ({ exclusionContext, contentRules }),
+    [exclusionContext, contentRules],
+  );
+  const [displayBoundary, setDisplayBoundary] = useState<typeof boundary | null>(null);
+  if (baseGraph && displayBoundary !== boundary) setDisplayBoundary(boundary);
   const projectionError = projection.error === undefined ? "" : userMessage(projection.error);
   const searchOrigins = useMemo(
     () => (baseGraph && matchedIds ? buildSearchOrigins(baseGraph, matchedIds) : undefined),
@@ -230,7 +241,11 @@ export function useWorkbenchState() {
   );
   const chosenIds = availableSelection.chosenIds;
   const chosenKey = useMemo(() => JSON.stringify(chosenIds), [chosenIds]);
-  const chosenSet = useMemo(() => new Set(chosenIds), [chosenIds]);
+  const pins = useManualPins();
+  const exemptIds = useMemo(
+    () => new Set([...chosenIds, ...pins.manualPinIds]),
+    [chosenIds, pins.manualPinIds],
+  );
   const mentionState = useMentions(
     data,
     baseGraph,
@@ -255,6 +270,7 @@ export function useWorkbenchState() {
     error: engineError,
     retry: retryEngine,
   } = useGraphEngine(currentGraph, setToast, projecting);
+  const route = useRoute(mentionsPending || source.refreshing ? null : loaded, direction, setToast);
   const layeredLayout = useLayeredLayout(
     currentGraph,
     loaded,
@@ -333,30 +349,26 @@ export function useWorkbenchState() {
   }, [loaded, chosenIds, chosenKey, direction, depth, requests]);
 
   // These snapshots only have meaning for the exact revision that supplied their indices.
-  if (currentGraph && inspectedEdge && inspectedEdge.graph !== currentGraph) setInspectedEdge(null);
-  if (currentGraph && exploration && exploration.graph !== currentGraph) setExploration(null);
+  if (exploration && exploration.graph !== currentGraph) setExploration(null);
 
   const activeExploration =
     exploration?.graph === currentGraph &&
     exploration.chosenKey === chosenKey &&
-    (exploration.kind === "neighborhood" ||
-      (exploration.depth === depth && exploration.direction === direction))
+    exploration.depth === depth &&
+    exploration.direction === direction
       ? exploration
       : null;
   const viewProjector = useMemo(
     () => (currentGraph ? createViewProjector(currentGraph) : null),
     [currentGraph],
   );
-  const focus =
-    chosenIds.length || activeExploration?.kind === "path"
-      ? (activeExploration?.indices ?? null)
-      : null;
+  const focus = activeExploration?.indices ?? null;
   const view = useMemo(
     () =>
       viewProjector
-        ? viewProjector.project(backgroundIds, chosenSet, filters.hideIsolated)
+        ? viewProjector.project(backgroundIds, exemptIds, filters.hideIsolated)
         : emptyView,
-    [viewProjector, backgroundIds, chosenSet, filters.hideIsolated],
+    [viewProjector, backgroundIds, exemptIds, filters.hideIsolated],
   );
   const sourceLookups = useMemo(() => (data ? getGraphLookups(data) : null), [data]);
   const layoutGrouping = useLayoutGrouping(currentGraph, view.nodes, filters.grouping, facts);
@@ -366,13 +378,19 @@ export function useWorkbenchState() {
   );
   const selectedId = availableSelection.inspectedId;
   const selected = selectedId ? (currentLookups?.byId.get(selectedId) ?? null) : null;
-  const edge = useMemo(
-    () =>
-      inspectedEdge?.graph === currentGraph && view.edges.includes(inspectedEdge.edge)
-        ? inspectedEdge.edge
-        : null,
-    [inspectedEdge, currentGraph, view.edges],
-  );
+  const edge = useMemo(() => {
+    if (!inspectedEdge || !currentLookups) return null;
+    const source = currentLookups.byId.get(inspectedEdge.source)?.index;
+    const target = currentLookups.byId.get(inspectedEdge.target)?.index;
+    return (
+      view.edges.find(
+        (item) =>
+          item.source === source && item.target === target && item.kind === inspectedEdge.kind,
+      ) ?? null
+    );
+  }, [inspectedEdge, currentLookups, view.edges]);
+  if (inspectedEdge && currentGraph && !edge && !mentionsPending && !mentionState.error)
+    setInspectedEdge(null);
   const spotlightIds = useMemo(
     () =>
       edge && currentLookups
@@ -403,7 +421,10 @@ export function useWorkbenchState() {
   };
   const inspectEdge = (edge: GraphEdge) => {
     if (!currentGraph || !view.edges.includes(edge)) return;
-    setInspectedEdge({ graph: currentGraph, edge });
+    const source = currentLookups?.byIndex.get(edge.source);
+    const target = currentLookups?.byIndex.get(edge.target);
+    if (source && target)
+      setInspectedEdge({ source: source.id, target: target.id, kind: edge.kind });
   };
   const setDepth = (value: number) => {
     if (Number.isSafeInteger(value) && value >= 0 && value <= 100) setDepthState(value);
@@ -425,36 +446,11 @@ export function useWorkbenchState() {
     const target = currentGraph?.nodes.find(
       (node) => node.id === targetId || node.label === targetId,
     );
-    const from = selected ? loadedGraph?.topology.idToDense.get(selected.id) : undefined;
-    const to = target ? loadedGraph?.topology.idToDense.get(target.id) : undefined;
-    if (!loadedGraph || loadedGraph.graph !== currentGraph || from == null || to == null) {
+    if (!loadedGraph || loadedGraph.graph !== currentGraph || !selected || !target) {
       setToast(msg("text.selectValidStartAndEndNodesInThe"));
       return;
     }
-    setBusy(true);
-    const pendingPath = requests.path(loadedGraph.engine, from, to, direction);
-    const requestToken = requests.currentToken;
-    try {
-      const path = await pendingPath;
-      if (!path || requests.currentToken !== requestToken) return;
-      if (!path.length) {
-        setToast(msg("text.noPathExistsUnderTheCurrentRelationshipSettings"));
-        return;
-      }
-      setExploration({
-        kind: "path",
-        graph: loadedGraph.graph,
-        chosenKey,
-        depth,
-        direction,
-        indices: new Set(Array.from(path, (index) => loadedGraph.topology.denseToSource[index])),
-        steps: Math.max(0, path.length - 1),
-      });
-    } catch (failure) {
-      if (requests.currentToken === requestToken) setToast(failureOf(failure));
-    } finally {
-      if (requests.currentToken === requestToken) setBusy(false);
-    }
+    route.setIntent({ from: selected.id, to: target.id });
   };
   const openNativeBlock = (nativeId: string | null) => {
     if (!nativeId || !NATIVE_ID.test(nativeId)) {
@@ -510,6 +506,8 @@ export function useWorkbenchState() {
     sourceLookups,
     backgroundIds,
     currentLookups,
+    canvasPending: !baseGraph,
+    hidePendingCanvas: !baseGraph && displayBoundary !== boundary,
     projecting,
     loading:
       loading ||
@@ -542,6 +540,7 @@ export function useWorkbenchState() {
     setSelectedId,
     selected,
     chosenIds,
+    ...pins,
     clearChosen,
     closeInspector: () => setSelection((previous) => ({ ...previous, inspectedId: null })),
     inspectedEdge: edge,
@@ -549,6 +548,8 @@ export function useWorkbenchState() {
     closeEdge: () => setInspectedEdge(null),
     spotlightIds,
     focus,
+    routeIds: route.ids,
+    clearRoute: () => route.setIntent(null),
     focusLabel: explorationLabel(activeExploration),
     showFocusNotice: hasExplorationNotice(activeExploration),
     view,
@@ -579,6 +580,7 @@ export function useWorkbenchState() {
       projecting ||
       contentExclusions.pending ||
       busy ||
+      route.pending ||
       (chosenIds.length > 0 && engineLoading) ||
       mentionsPending,
     findPath,

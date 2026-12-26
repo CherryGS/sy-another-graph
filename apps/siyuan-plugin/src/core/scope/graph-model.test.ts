@@ -447,6 +447,27 @@ describe("stable views within one current graph revision", () => {
     expect(narrowed.edges).toEqual([]);
   });
 
+  it("keeps self-loop evidence only for visible endpoints without treating loops as connections", () => {
+    const graph = projectGraph(
+      dataset(
+        [node("a", 0), node("b", 1), node("c", 2)],
+        [
+          ["a", "a"],
+          ["b", "b"],
+          ["b", "c"],
+        ],
+      ),
+      filters(),
+    );
+    const projector = createViewProjector(graph);
+    const hidden = projector.project(graph.eligibleIds, new Set(), true);
+    expect(ids(hidden)).toEqual(["b", "c"]);
+    expect(hidden.edges).toHaveLength(2);
+    expect(hidden.edges.every((edge) => edge.source === 1)).toBe(true);
+    expect(projector.project(graph.eligibleIds, new Set(["a"]), true).edges).toEqual(graph.edges);
+    expect(graph.edges).toHaveLength(3);
+  });
+
   it("retains chosen isolates and reuses an unchanged isolated-node result", () => {
     const graph = projectGraph(
       dataset([node("a", 0), node("b", 1), node("isolate", 2)], [["a", "b"]]),

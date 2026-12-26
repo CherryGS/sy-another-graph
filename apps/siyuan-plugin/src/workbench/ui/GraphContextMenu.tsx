@@ -1,4 +1,4 @@
-import { Copy } from "lucide-react";
+import { Copy, Pin, PinOff } from "lucide-react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -16,9 +16,15 @@ import type { CanvasContextTarget } from "../presentation/types";
 /** A controlled menu can close immediately when its renderer snapshot changes. */
 export function GraphContextMenu({
   target,
+  pinned,
+  onUnpin,
+  sessionOnly,
   onClose,
 }: {
   target: CanvasContextTarget | null;
+  pinned?: boolean;
+  onUnpin?: (id: string) => void;
+  sessionOnly?: boolean;
   onClose: () => void;
 }) {
   useLocale();
@@ -57,6 +63,19 @@ export function GraphContextMenu({
             {target?.label || target?.id}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          {target?.pin && onUnpin && (
+            <>
+              <DropdownMenuItem onClick={() => (pinned ? onUnpin(target.id) : target.pin?.())}>
+                {pinned ? <PinOff /> : <Pin />}
+                {pinned ? t("pins.unpin") : t("pins.pin")}
+              </DropdownMenuItem>
+              {sessionOnly && (
+                <DropdownMenuLabel className="whitespace-normal">
+                  {t("pins.session")}
+                </DropdownMenuLabel>
+              )}
+            </>
+          )}
           <DropdownMenuItem onClick={() => void copyId()}>
             <Copy />
             {t("graph.copyNodeId")}

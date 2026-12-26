@@ -1,7 +1,7 @@
 import type { CanvasNode } from "./present-nodes";
 import { nodeType } from "../../core/scope/graph-model";
 
-export type GraphColorMode = "type" | "notebook" | "branch" | "degree";
+export type GraphColorMode = "type" | "notebook" | "branch";
 
 export const NODE_TYPE_COLORS: Readonly<Record<string, string>> = {
   d: "#65b8ff",
@@ -26,57 +26,41 @@ export const NODE_TYPE_COLORS: Readonly<Record<string, string>> = {
   "database-item": "#f0b59b",
 };
 
-export function nodeTypeColor(type: string): string {
-  if (Object.hasOwn(NODE_TYPE_COLORS, type)) return NODE_TYPE_COLORS[type];
-  let hash = 2166136261;
-  for (let index = 0; index < type.length; index++)
-    hash = Math.imul(hash ^ type.charCodeAt(index), 16777619);
-  return BRANCH_COLORS[(hash >>> 0) % BRANCH_COLORS.length];
-}
-
-const BRANCH_COLORS = [
-  "#7eb8da",
-  "#b09ddd",
-  "#73c8a8",
-  "#dfa873",
-  "#d68fa9",
-  "#a9bc72",
-  "#77c9d0",
-  "#cfa4d0",
-  "#d4bd87",
-  "#92a7db",
-];
-const DEGREE_COLORS = [
-  [101, 134, 201],
-  [98, 201, 210],
-  [230, 197, 106],
-  [237, 135, 154],
-];
-
-/** Shared by the canvas and document accents; colors do not change when filtering. */
-export function nodeColor(node: CanvasNode, mode: GraphColorMode): string {
-  if (mode === "type") return nodeTypeColor(nodeType(node));
-  if (mode === "notebook") return node.color;
-  if (mode === "degree") {
-    const degree = Number.isFinite(node.degree) ? Math.max(0, node.degree) : 0;
-    // Log spacing keeps low-degree notes distinguishable from highly connected hubs.
-    const position = Math.min(1, Math.log2(degree + 1) / 8) * (DEGREE_COLORS.length - 1);
-    const lower = Math.min(Math.floor(position), DEGREE_COLORS.length - 2);
-    const fraction = position - lower;
-    const rgb = DEGREE_COLORS[lower].map((channel, index) =>
-      Math.round(channel + (DEGREE_COLORS[lower + 1][index] - channel) * fraction)
-        .toString(16)
-        .padStart(2, "0"),
-    );
-    return `#${rgb.join("")}`;
-  }
-  const segments = node.path.split("/").filter(Boolean);
-  if (!segments.length) return node.color;
-  // Group the first child below a root document with its descendants.
-  const branch = segments[Math.min(1, segments.length - 1)].replace(/\.sy$/i, "");
-  const key = `${node.notebook}/${segments[0].replace(/\.sy$/i, "")}/${branch}`;
+/** Stable IDs determine hue. Vary saturation and lightness too so large branch
+ * sets need not cycle through a short list of identical swatches. */
+export function categoryColor(key: string): string {
   let hash = 2166136261;
   for (let index = 0; index < key.length; index++)
     hash = Math.imul(hash ^ key.charCodeAt(index), 16777619);
-  return BRANCH_COLORS[(hash >>> 0) % BRANCH_COLORS.length];
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  const hue = (hash >>> 0) % 360;
+  const light = 0.62 + ((hash >>> 10) % 14) / 100;
+  const saturation = 0.46 + ((hash >>> 18) % 30) / 100;
+  const channel = (offset: number) => {
+    const k = (offset + hue / 30) % 12;
+    const value = light - saturation * (1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(255 * value)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return "#" + channel(0) + channel(8) + channel(4);
+}
+
+export type TypeColors = Readonly<Record<string, string>>;
+
+export function nodeTypeColor(type: string, overrides?: TypeColors): string {
+  if (overrides && Object.hasOwn(overrides, type)) return overrides[type];
+  if (Object.hasOwn(NODE_TYPE_COLORS, type)) return NODE_TYPE_COLORS[type];
+  return categoryColor(type);
+}
+
+export function branchPath(path: string): string {
+  return path.split("/").filter(Boolean).slice(0, 2).join("/").replace(/\.sy$/i, "");
+}
+
+export function nodeColor(node: CanvasNode, mode: GraphColorMode, overrides?: TypeColors): string {
+  if (mode === "type") return nodeTypeColor(nodeType(node), overrides);
+  if (mode === "notebook") return node.color;
+  const branch = branchPath(node.path);
+  return branch ? categoryColor(node.notebook + "/" + branch) : node.color;
 }

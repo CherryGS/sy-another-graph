@@ -24,7 +24,11 @@ export function displayConfig({
     linkArrowsSizeScale: dense ? 1.6 : 2.6,
     linkVisibilityDistanceRange: dense ? [50, 150] : [200, 700],
     linkVisibilityMinTransparency: dense ? 0.25 : 0.8,
-    pointSizeRange: [Math.max(1, pointSize), Math.max(2, pointSize * 2.8)],
+    pointSizeBy: settings?.sizeBy === "degree" ? "degree" : "neighbors",
+    pointSizeRange:
+      settings?.sizeBy === "uniform"
+        ? [pointSize, pointSize]
+        : [Math.max(1, pointSize), Math.max(2, pointSize * 2.8)],
     ...graphSettingsConfig(settings),
   };
 }

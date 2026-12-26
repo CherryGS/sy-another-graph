@@ -55,7 +55,7 @@ it.each([2, 8500])(
       load: vi.fn().mockResolvedValue({}),
       dispose: vi.fn(),
       neighborhood: vi.fn().mockResolvedValue({ indices: Uint32Array.of(0), truncated: false }),
-      shortestPath: vi.fn(),
+      shortestPath: vi.fn().mockResolvedValue(Uint32Array.of(0, 1)),
       distances: vi.fn(),
     };
     const services = {
@@ -90,14 +90,34 @@ it.each([2, 8500])(
     ).toBe("graph.traceVisible");
     await act(async () => {
       hook.result.current.discovery.setOpen(false);
-      hook.result.current.addChosen("a");
+      hook.result.current.setSelectedId("a");
     });
+    await act(async () => hook.result.current.findPath("b"));
+    expect(hook.result.current.routeIds).toEqual(["a", "b"]);
+    act(() => hook.result.current.inspectEdge(hook.result.current.view.edges[0]));
+    const oldEdge = hook.result.current.inspectedEdge;
+    expect(oldEdge).toBeTruthy();
+    await act(async () => {
+      hook.result.current.setDepth(2);
+    });
+    expect(hook.result.current.routeIds).toEqual(["a", "b"]);
+    expect(engine.shortestPath).toHaveBeenCalledOnce();
+    expect(hook.result.current.focus).toEqual(new Set([0]));
     await act(async () => {
       await workspace.refresh();
     });
     await waitFor(() => expect(hook.result.current.view.nodes[0]?.label).toBe("New title"));
     expect(hook.result.current.projecting).toBe(false);
     expect(hook.result.current.chosenIds).toEqual(["a"]);
+    await waitFor(() => expect(hook.result.current.routeIds).toEqual(["a", "b"]));
+    expect(hook.result.current.inspectedEdge).toBe(hook.result.current.view.edges[0]);
+    expect(hook.result.current.inspectedEdge).not.toBe(oldEdge);
+    await act(async () => {
+      hook.result.current.addChosen("b");
+    });
+    expect(hook.result.current.routeIds).toEqual(["a", "b"]);
+    act(() => hook.result.current.clearRoute());
+    expect(hook.result.current.routeIds).toBeNull();
     expect(engine.dispose).not.toHaveBeenCalled();
     expect(hook.result.current.currentGraph).not.toBe(before.currentGraph);
     expect(engine.load).toHaveBeenCalledOnce();

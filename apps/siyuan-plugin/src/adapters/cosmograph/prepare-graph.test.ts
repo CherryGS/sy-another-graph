@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tableFromIPC } from "apache-arrow";
-import { prepareGraph as prepareWithEncoder } from "./prepare-graph";
+import { DEFAULT_GRAPH_SETTINGS } from "../../workbench/presentation/settings";
+import { restoreGraphIPC, prepareGraph as prepareWithEncoder } from "./prepare-graph";
 import { encodeGraph } from "./encode-graph";
 import type { SearchOrigins } from "../../modules/search/origins";
 import type { CanvasEdge, CanvasNode } from "../../workbench/presentation/types";
@@ -36,6 +37,50 @@ function node(id: string, index: number): CanvasNode {
 }
 
 describe("prepareGraph", () => {
+  it("sizes by distinct visible neighbors and preserves appearance across partial encodes and restore", async () => {
+    const signal = new AbortController().signal;
+    const nodes = [node("a", 4), node("b", 9), node("c", 13)];
+    const edges: CanvasEdge[] = [
+      { source: 4, target: 9, kind: "reference", weight: 100 },
+      { source: 9, target: 4, kind: "reference", weight: 1 },
+      { source: 4, target: 9, kind: "hierarchy", weight: 999 },
+      { source: 9, target: 9, kind: "reference", weight: 1 },
+      { source: 9, target: 13, kind: "database-relation", weight: 3 },
+      { source: 4, target: 42, kind: "reference", weight: 1 },
+    ];
+    const first = await prepareGraph(nodes, edges, signal);
+    expect(first.config.pointSizeBy).toBe("neighbors");
+    expect(Array.from(tableFromIPC(first.ipc.points).getChild("neighbors")!)).toEqual([1, 2, 1]);
+    const settings = { ...DEFAULT_GRAPH_SETTINGS, typeColors: { d: "#abcd00" } };
+    const colored = await prepareWithEncoder(
+      nodes,
+      first.indexToEdge,
+      signal,
+      async (c) => encodeGraph(c),
+      undefined,
+      first,
+      settings,
+    );
+    expect(colored.linkKey).toBe(first.linkKey);
+    expect(tableFromIPC(colored.ipc!.points).getChild("typeColor")!.get(0)).toBe("#abcd00");
+    const fixed = await prepareWithEncoder(
+      nodes,
+      first.indexToEdge,
+      signal,
+      async (c) => encodeGraph(c),
+      undefined,
+      colored,
+      { ...settings, weightWidths: false },
+    );
+    expect(fixed.pointKey).toBe(colored.pointKey);
+    expect(fixed.linkKey).not.toBe(colored.linkKey);
+    const restored = await restoreGraphIPC(fixed, signal, async (c) => encodeGraph(c));
+    expect(tableFromIPC(restored.points).getChild("typeColor")!.get(0)).toBe("#abcd00");
+    const widths = tableFromIPC(restored.links).getChild("width")!;
+    expect(widths.get(0)).toBe(widths.get(1));
+    expect(widths.get(2)).toBeCloseTo(0.95);
+  });
+
   it("reuses dense rows after source renumbering while replacing all UI evidence", async () => {
     const signal = new AbortController().signal;
     const edge = { source: 4, target: 9, kind: "reference" as const, weight: 2 };
@@ -120,7 +165,7 @@ describe("prepareGraph", () => {
       true,
     ]);
     expect(await update(nodes, [edges[0], { ...edges[1], source: 99 }])).toEqual([false, true]);
-    expect(await update(nodes, [])).toEqual([false, true]);
+    expect(await update(nodes, [])).toEqual([true, true]);
     expect(await update([...nodes].reverse(), edges)).toEqual([true, true]);
     expect(await update([node("c", 4), nodes[1]], edges)).toEqual([true, true]);
   });
@@ -161,7 +206,7 @@ describe("prepareGraph", () => {
     expect(marked.indexToLabel).toEqual(nodes.map((node) => node.label));
     expect(marked.indexToId).toEqual(ordinary.indexToId);
     expect(marked.indexToEdge).toEqual(ordinary.indexToEdge);
-    for (const column of ["label", "color", "branchColor", "degreeColor", "typeColor", "degree"])
+    for (const column of ["label", "color", "branchColor", "neighbors", "typeColor", "degree"])
       expect(Array.from(markedPoints.getChild(column)!)).toEqual(
         Array.from(ordinaryPoints.getChild(column)!),
       );
@@ -285,7 +330,7 @@ describe("prepareGraph", () => {
     const points = tableFromIPC(result.ipc.points);
     expect(points.getChild("color")!.get(0)).toBe(input.color);
     expect(points.getChild("branchColor")!.get(0)).toBe(nodeColor(input, "branch"));
-    expect(points.getChild("degreeColor")!.get(0)).toBe(nodeColor(input, "degree"));
+    expect(points.getChild("degreeColor")).toBeNull();
     expect(points.getChild("typeColor")!.get(0)).toBe(nodeColor(input, "type"));
     expect(result.config.pointColorBy).toBe("typeColor");
   });

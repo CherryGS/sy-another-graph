@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { EDGE_KIND_LABELS } from "../../presentation/graph-labels";
 import {
   ArrowLeft,
   Boxes,
@@ -57,6 +58,25 @@ export function GraphFiltersPanel({
 }) {
   useLocale();
   const { filters, setFilters, data } = state;
+  const display = useMemo(
+    () => ({
+      labels: EDGE_KIND_LABELS,
+      chosenIds: state.chosenIds,
+      manualPinIds: state.manualPinIds,
+      hideIsolated: filters.hideIsolated,
+      mode: filters.mentions,
+      excludedPhrases: filters.excludedMentionPhrases,
+      excludedPatterns: filters.excludedMentionPatterns,
+    }),
+    [
+      state.chosenIds,
+      state.manualPinIds,
+      filters.hideIsolated,
+      filters.mentions,
+      filters.excludedMentionPhrases,
+      filters.excludedMentionPatterns,
+    ],
+  );
   const backRef = useRef<HTMLButtonElement>(null);
   const id = useId();
   const [page, setPage] = useState(
@@ -128,6 +148,7 @@ export function GraphFiltersPanel({
           data={data}
           rules={state.contentRules}
           context={state.exclusionContext}
+          display={display}
           status={state.contentExclusions}
           onPipelineChange={(exclusionPipeline) =>
             setFilters((previous) => ({ ...previous, exclusionPipeline }))

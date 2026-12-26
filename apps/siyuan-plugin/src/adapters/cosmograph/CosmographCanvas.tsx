@@ -31,6 +31,8 @@ import { RendererSession } from "./renderer-session";
 import { DragLabelGuard } from "./drag-label-guard";
 import { CanvasGestures } from "./canvas-gestures";
 import { ChosenLabels } from "./chosen-labels";
+import { LinkOverlay, type LinkOverlayHandle } from "./LinkOverlay";
+import type { AsyncPointGeometry } from "./geometry";
 import { CommunityBackground } from "./community-background";
 import { layoutGroupingConfig, renderCommunityPartition } from "./community-layout";
 import { Badge } from "@/shared/ui/badge";
@@ -138,6 +140,8 @@ export function CosmographCanvas(props: GraphCanvasProps) {
     fitRequest,
   } = props;
   const container = useRef<HTMLDivElement>(null);
+  const links = useRef<LinkOverlayHandle>(null);
+  const [geometry, setGeometry] = useState<AsyncPointGeometry | null>(null);
   const communityCanvas = useRef<HTMLCanvasElement>(null);
   const communityBackground = useRef<CommunityBackground | null>(null);
   const tooltip = useRef<HTMLDivElement>(null);
@@ -167,8 +171,15 @@ export function CosmographCanvas(props: GraphCanvasProps) {
   );
   const [preparationRetry, setPreparationRetry] = useState(0);
   const input = useMemo(
-    () => ({ nodes, edges, searchOrigins, preparationRetry }),
-    [nodes, edges, searchOrigins, preparationRetry],
+    () => ({
+      nodes,
+      edges,
+      searchOrigins,
+      preparationRetry,
+      typeColors: settings.typeColors,
+      weightWidths: settings.weightWidths,
+    }),
+    [nodes, edges, searchOrigins, preparationRetry, settings.typeColors, settings.weightWidths],
   );
   const [ready, setReady] = useState<{ input: typeof input; graph: PreparedGraph } | null>(null);
   const prepared = ready?.input === input ? ready.graph : null;
@@ -303,6 +314,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         };
         const refreshStoppedLabels = () => {
           if (active && owned?.isInteractive) {
+            links.current?.refresh();
             labels?.refreshAfterSimulation();
             background?.settle();
           }
@@ -323,12 +335,16 @@ export function CosmographCanvas(props: GraphCanvasProps) {
           },
           onLinkMouseOver: (index) => {
             hoveredLink.current = index;
+            if (active && owned?.isInteractive)
+              links.current?.hover(owned.displayed?.indexToEdge[index]);
           },
           onLinkMouseOut: () => {
             hoveredLink.current = undefined;
+            links.current?.hover();
           },
           onPointMouseOver: (index) => {
             hoveredLink.current = undefined;
+            links.current?.hover();
             if (active && owned?.isInteractive)
               setHovered(owned.displayed?.indexToNode[index] ?? null);
           },
@@ -341,25 +357,30 @@ export function CosmographCanvas(props: GraphCanvasProps) {
             setHovered(null);
           },
           onDrag: () => {
+            links.current?.refresh();
             labels?.refresh();
             background?.refresh();
           },
           onDragEnd: () => {
+            links.current?.refresh();
             labelGuard?.end();
             labels?.refresh();
             background?.settle();
           },
           onSimulationTick: () => {
+            links.current?.refresh();
             labels?.refresh("simulation");
             background?.refresh("simulation");
           },
           onSimulationPause: refreshStoppedLabels,
           onSimulationEnd: refreshStoppedLabels,
           onZoom: () => {
+            links.current?.refresh(true);
             labels?.refresh("projection");
             background?.refresh("projection");
           },
           onResize: () => {
+            links.current?.refresh(true);
             labels?.refresh("projection");
             background?.refresh("projection");
           },
@@ -376,6 +397,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
         };
         interactiveConfig.current = base;
         const graph = new Cosmograph(element, base, database);
+        setGeometry(graph);
         owned = new RendererSession(
           graph,
           new GraphTableStore(database.connection, preparation.current!.encode),
@@ -420,7 +442,15 @@ export function CosmographCanvas(props: GraphCanvasProps) {
           const index = id === null ? undefined : displayed.idToIndex.get(id);
           const node = index === undefined ? undefined : displayed.indexToNode[index];
           latestProps.current.onContextMenu?.(
-            node ? { id: node.id, label: node.label, x: event.clientX, y: event.clientY } : null,
+            node
+              ? {
+                  id: node.id,
+                  label: node.label,
+                  x: event.clientX,
+                  y: event.clientY,
+                  pin: () => owned?.pin(node.id),
+                }
+              : null,
           );
         };
         element.addEventListener("contextmenu", contextMenu, true);
@@ -455,10 +485,12 @@ export function CosmographCanvas(props: GraphCanvasProps) {
             setHovered(null);
           },
           onMove: () => {
+            links.current?.refresh();
             labels?.refresh();
             background?.refresh();
           },
           onEnd: (moved) => {
+            links.current?.refresh();
             labelGuard?.end();
             labels?.refresh();
             background?.settle();
@@ -525,6 +557,7 @@ export function CosmographCanvas(props: GraphCanvasProps) {
       preparation.current!.encode,
       input.searchOrigins,
       owner.current?.displayed,
+      { typeColors: input.typeColors, weightWidths: input.weightWidths },
     )
       .then((result) => {
         if (!controller.signal.aborted) {
@@ -561,6 +594,9 @@ export function CosmographCanvas(props: GraphCanvasProps) {
       latestProps.current.chosenIds,
       latestProps.current.spotlightIds,
       latestProps.current.evidenceEdges,
+    );
+    session.setManualPins(latestProps.current.manualPins, (pins) =>
+      latestProps.current.onPinPositions?.(pins),
     );
     void session
       .update(
@@ -642,7 +678,17 @@ export function CosmographCanvas(props: GraphCanvasProps) {
       gestures.current?.cancel();
     previousChosen.current = chosenIds;
     session?.controls(selectedId, paused, highlightedIds, chosenIds, spotlightIds, evidenceEdges);
-  }, [session, selectedId, paused, highlightedIds, chosenIds, spotlightIds, evidenceEdges]);
+    session?.setManualPins(props.manualPins, (pins) => latestProps.current.onPinPositions?.(pins));
+  }, [
+    session,
+    selectedId,
+    paused,
+    highlightedIds,
+    chosenIds,
+    spotlightIds,
+    evidenceEdges,
+    props.manualPins,
+  ]);
   useEffect(() => {
     chosenLabels.current?.update(session?.displayed ?? null, chosenIds, spotlightIds);
   }, [session, chosenIds, spotlightIds, language]);
@@ -717,6 +763,22 @@ export function CosmographCanvas(props: GraphCanvasProps) {
           pointerEvents: loading || visibleError || !visible ? "none" : "auto",
         }}
       />
+      {geometry &&
+        visible &&
+        !loading &&
+        !visibleError &&
+        prepared &&
+        session?.displayed === prepared && (
+          <LinkOverlay
+            ref={links}
+            geometry={geometry}
+            data={prepared}
+            routeIds={props.routeIds}
+            locked={props.inspectedEdge}
+            inspect={props.onInspectEdge}
+            close={() => props.onCloseEdge?.()}
+          />
+        )}
       {groupingEnabled && nodes.length > 0 && !visibleError && (
         <div className="ag-canvas__community-status" role="status">
           {communities.error ? (

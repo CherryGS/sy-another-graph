@@ -3,6 +3,19 @@ import { displayConfig } from "./display-config";
 import { DEFAULT_GRAPH_SETTINGS } from "../../workbench/presentation/settings";
 
 describe("display config composition", () => {
+  it("switches size columns and keeps uniform size under global control", () => {
+    const config = (sizeBy: "degree" | "uniform" | "neighbors") =>
+      displayConfig({
+        settings: { ...DEFAULT_GRAPH_SETTINGS, sizeBy },
+        showLabels: true,
+        showLinks: true,
+        pointSize: 5,
+        pointsCount: 500,
+      });
+    expect(config("neighbors").pointSizeBy).toBe("neighbors");
+    expect(config("degree").pointSizeBy).toBe("degree");
+    expect(config("uniform").pointSizeRange).toEqual([5, 5]);
+  });
   it.each([1000, 25000])(
     "applies requested width and opacity to a %s-point graph",
     (pointsCount) => {

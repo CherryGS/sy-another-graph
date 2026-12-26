@@ -5,7 +5,7 @@ import { Plugin, openTab, showMessage, type Custom } from "siyuan";
 import { PersistentWorkbench, WORKBENCH_CHANNEL } from "./persistent-workbench";
 import { isNativeBlockId, registerScopeMenus } from "./scope-menu";
 import { registerSourceChanges } from "./source-events";
-import { PresetStorage } from "./preset-storage";
+import { PresetStorage, PinStorage } from "./preset-storage";
 import { GraphTabTitle, defaultGraphTabTitle } from "./graph-tab-title";
 import { registerSearchGraphs } from "./search-graphs";
 
@@ -18,6 +18,7 @@ export default class SiYuanGraphPlugin extends Plugin {
   private removeScopeMenus: (() => void) | null = null;
   private removeSourceChanges: (() => void) | null = null;
   private removeSearchGraphs: (() => void) | null = null;
+  private pinStorage: PinStorage | null = null;
   private presetStorage: PresetStorage | null = null;
   private graphTitle: GraphTabTitle | null = null;
 
@@ -29,6 +30,7 @@ export default class SiYuanGraphPlugin extends Plugin {
     const workbench = new PersistentWorkbench(this.name);
     this.workbench = workbench;
     const ownsMessage = (event: MessageEvent) => workbench.ownsMessage(event);
+    this.pinStorage = new PinStorage(this, ownsMessage, window.location.origin);
     this.presetStorage = new PresetStorage(this, ownsMessage, window.location.origin);
     const graphTitle = new GraphTabTitle(ownsMessage);
     this.graphTitle = graphTitle;
@@ -154,7 +156,12 @@ export default class SiYuanGraphPlugin extends Plugin {
 
   private onMessage = (event: MessageEvent) => {
     if (!this.workbench?.ownsMessage(event)) return;
-    if (this.presetStorage?.handle(event) || this.graphTitle?.handle(event)) return;
+    if (
+      this.pinStorage?.handle(event) ||
+      this.presetStorage?.handle(event) ||
+      this.graphTitle?.handle(event)
+    )
+      return;
     const data = event.data as {
       channel?: string;
       type?: string;
@@ -214,6 +221,8 @@ export default class SiYuanGraphPlugin extends Plugin {
     this.removeSourceChanges = null;
     this.removeSearchGraphs?.();
     this.removeSearchGraphs = null;
+    this.pinStorage?.dispose();
+    this.pinStorage = null;
     this.presetStorage?.dispose();
     this.presetStorage = null;
     this.graphTitle?.dispose();

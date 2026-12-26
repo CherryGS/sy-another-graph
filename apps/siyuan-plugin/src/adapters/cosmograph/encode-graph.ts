@@ -43,7 +43,7 @@ function encodePoints(input: GraphColumns["points"]) {
     notebook: input.notebook,
     color: input.color,
     branchColor: input.branchColor,
-    degreeColor: input.degreeColor,
+    neighbors: input.neighbors,
     typeColor: input.typeColor,
     index,
     degree: input.degree,

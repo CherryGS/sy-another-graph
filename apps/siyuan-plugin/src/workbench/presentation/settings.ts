@@ -17,6 +17,9 @@ export interface GraphSettings {
   layoutMode: "force" | "layered";
   dimensions: 2 | 3;
   labelDensity: LabelDensity;
+  sizeBy: "neighbors" | "degree" | "uniform";
+  typeColors: Readonly<Record<string, string>>;
+  weightWidths: boolean;
   linkWidth: number;
   linkOpacity: number;
   showArrows: boolean;
@@ -38,6 +41,9 @@ export const DEFAULT_GRAPH_SETTINGS: Readonly<GraphSettings> = {
   layoutMode: "force",
   dimensions: 2,
   labelDensity: "dense",
+  sizeBy: "neighbors",
+  typeColors: Object.freeze({}),
+  weightWidths: true,
   linkWidth: 1,
   linkOpacity: 0.88,
   showArrows: true,
@@ -81,7 +87,27 @@ export function normalizeGraphSettings(settings?: Partial<GraphSettings>): Graph
     settings.labelDensity === "high"
   )
     result.labelDensity = settings.labelDensity;
-  for (const key of ["showArrows", "curvedLinks", "scalePointsOnZoom", "sphereShading"] as const)
+  if (settings.sizeBy === "degree" || settings.sizeBy === "uniform")
+    result.sizeBy = settings.sizeBy;
+  const colors = settings.typeColors;
+  if (colors && typeof colors === "object" && !Array.isArray(colors)) {
+    const entries = Object.entries(colors);
+    const valid = entries.filter(
+      ([type, color]) => type && typeof color === "string" && /^#[\da-f]{6}$/i.test(color),
+    );
+    // Keep the immutable map stable across unrelated changes to avoid re-preparing the canvas.
+    result.typeColors =
+      valid.length === entries.length && Object.isFrozen(colors)
+        ? colors
+        : Object.freeze(Object.fromEntries(valid));
+  }
+  for (const key of [
+    "weightWidths",
+    "showArrows",
+    "curvedLinks",
+    "scalePointsOnZoom",
+    "sphereShading",
+  ] as const)
     if (typeof settings[key] === "boolean") result[key] = settings[key];
   for (const key of Object.keys(GRAPH_SETTING_RANGES) as (keyof typeof GRAPH_SETTING_RANGES)[]) {
     const value = settings[key];

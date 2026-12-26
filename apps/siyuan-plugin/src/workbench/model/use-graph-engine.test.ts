@@ -6,6 +6,7 @@ import { numericTopology } from "../../core/scope/graph-model";
 import { EngineInterrupted } from "../../application/sessions/graph-engine";
 import { useGraphEngine } from "./use-graph-engine";
 import { useLayeredLayout } from "./use-layered-layout";
+import { useRoute } from "./use-route";
 
 const createEngine = vi.hoisted(() => vi.fn());
 vi.mock("./services", () => ({ useWorkbenchServices: () => ({ createEngine }) }));
@@ -25,6 +26,42 @@ function graph(): CurrentGraph {
     representatives: new Map(),
   };
 }
+
+it("ignores a late route from a previous graph and clears a confirmed missing endpoint", async () => {
+  const g = graph(),
+    replacement = graph();
+  replacement.nodes.reverse();
+  const report = vi.fn();
+  let finish!: (value: Uint32Array) => void;
+  const stale = vi.fn(
+    () =>
+      new Promise<Uint32Array>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const current = vi.fn().mockResolvedValue(Uint32Array.of(2, 1, 0));
+  const make = (graph: CurrentGraph, shortestPath: typeof stale) => ({
+    graph,
+    topology: numericTopology(graph),
+    engine: { neighborhood: vi.fn(), distances: vi.fn(), shortestPath },
+  });
+  const { result, rerender } = renderHook((input) => useRoute(input, "both", report), {
+    initialProps: make(g, stale),
+  });
+  act(() => result.current.setIntent({ from: "a", to: "c" }));
+  await act(async () => rerender(make(replacement, current)));
+  expect(current).toHaveBeenCalledWith(2, 0, "both", expect.any(Function));
+  expect(result.current.ids).toEqual(["a", "b", "c"]);
+  await act(async () => finish(Uint32Array.of(0, 2)));
+  expect(result.current.ids).toEqual(["a", "b", "c"]);
+  const missing = graph();
+  missing.nodes.pop();
+  await act(async () => rerender(make(missing, current)));
+  expect(result.current.ids).toBeNull();
+  expect(report).toHaveBeenCalledOnce();
+  await act(async () => rerender(make(g, current)));
+  expect(current).toHaveBeenCalledOnce();
+});
 
 it("disposes replaced engines and forgets prior failures across removal and retry", async () => {
   const a = graph(),

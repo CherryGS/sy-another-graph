@@ -272,6 +272,8 @@ export class MentionIndex {
           accepted.set(hitKey, { hit, count: 1, candidates });
         }
         for (const { hit, count, candidates } of accepted.values()) {
+          // Candidate identities are evidence. Several can represent the same destination.
+          const counted = candidates.length > 1 ? new Set<number>() : undefined;
           for (const candidate of candidates) {
             if (
               candidate.id === source.id ||
@@ -295,7 +297,10 @@ export class MentionIndex {
               };
               grouped.set(key, edge);
             }
-            edge.weight += count;
+            if (!counted?.has(target.index)) {
+              edge.weight += count;
+              counted?.add(target.index);
+            }
             if (candidates.length > 1) edge.ambiguous = true;
             if (edge.provenance!.length < this.limits.provenancePerEdge) {
               const provenance: GraphProvenance = {

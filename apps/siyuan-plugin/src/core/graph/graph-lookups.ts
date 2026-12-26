@@ -75,6 +75,16 @@ export function getGraphLookups(graph: GraphLike): GraphLookups {
   return result;
 }
 
+/** The pair is unordered, each returned relationship retains its original direction. */
+export function pairEdges(graph: GraphLike, a: number, b: number) {
+  return getGraphLookups(graph)
+    .incidentEdges(a)
+    .filter(
+      (edge) =>
+        (edge.source === a && edge.target === b) || (edge.source === b && edge.target === a),
+    );
+}
+
 /** Match titles and IDs in source order; callers may request a bounded subset. */
 export function searchGraphNodes(
   graph: Pick<GraphLike, "nodes">,

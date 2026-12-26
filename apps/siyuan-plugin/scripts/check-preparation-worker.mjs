@@ -13,7 +13,7 @@ export async function verifyPreparationWorker() {
           notebook: ["book", "book"],
           color: ["#123456", "#abcdef"],
           branchColor: ["#123456", "#abcdef"],
-          degreeColor: ["#123456", "#abcdef"],
+          neighbors: new Uint32Array([1, 1]),
           typeColor: ["#123456", "#abcdef"],
           degree: new Float32Array([2, 1]),
           accentedIndices: new Uint32Array([1]),
@@ -29,6 +29,7 @@ export async function verifyPreparationWorker() {
       };
       worker.postMessage({ request, columns }, [
         columns.points.degree.buffer,
+        columns.points.neighbors.buffer,
         columns.points.accentedIndices.buffer,
         ...Object.values(columns.links).map((column) => column.buffer),
       ]);

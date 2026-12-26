@@ -24,10 +24,32 @@ describe("visual preference normalization", () => {
   });
 
   it("restores each supported color grouping without accepting unknown or coerced values", () => {
-    for (const colorBy of ["type", "branch", "notebook", "degree"])
+    for (const colorBy of ["type", "branch", "notebook"])
       expect(normalizeVisualPreferences({ colorBy }).colorBy).toBe(colorBy);
     for (const colorBy of ["Type", "random", "", null, 0, ["degree"], {}])
       expect(normalizeVisualPreferences({ colorBy }).colorBy).toBe("type");
+  });
+
+  it("restores validated type colors, sizing and weight treatment independently", () => {
+    const restored = normalizeVisualPreferences({
+      colorBy: "degree",
+      graphSettings: {
+        typeColors: { h: "#aabbcc", invalid: "url(x)", other: 123 },
+        sizeBy: "uniform",
+        weightWidths: false,
+      },
+    });
+    expect(restored).toMatchObject({
+      colorBy: "type",
+      graphSettings: { typeColors: { h: "#aabbcc" }, sizeBy: "uniform", weightWidths: false },
+    });
+    expect(Object.keys(restored.graphSettings.typeColors)).toEqual(["h"]);
+    expect(normalizeVisualPreferences(JSON.parse(JSON.stringify(restored)))).toEqual(restored);
+    expect(
+      normalizeVisualPreferences({
+        graphSettings: { sizeBy: "invalid", weightWidths: 1, typeColors: ["#ffffff"] },
+      }).graphSettings,
+    ).toEqual(DEFAULT_GRAPH_SETTINGS);
   });
 
   it("clamps finite point sizes and rejects nonnumeric or nonfinite persisted sizes", () => {
@@ -129,6 +151,7 @@ describe("visual preference normalization", () => {
       Reflect.deleteProperty(expectedSettings, key);
     expect(restored).toEqual({
       ...saved,
+      colorBy: "type",
       graphSettings: expectedSettings,
       legacyGrouping: {
         mode: "community",
@@ -233,7 +256,7 @@ describe("versioned visual preference restoration", () => {
       }),
     });
     expect(readVisualPreferences(storage)).toMatchObject({
-      colorBy: "degree",
+      colorBy: "type",
       pointSize: 9,
       showLabels: false,
       graphSettings: { linkSpring: 1, decay: 8000 },
@@ -288,7 +311,7 @@ describe("versioned visual preference restoration", () => {
       [legacyKey]: JSON.stringify({ colorBy: "branch", pointSize: 8 }),
     });
     expect(readVisualPreferences(storage)).toMatchObject({
-      colorBy: "degree",
+      colorBy: "type",
       pointSize: 4,
       showLabels: false,
       graphSettings: { linkSpring: 1, gravity: 0.12, repulsion: 0 },

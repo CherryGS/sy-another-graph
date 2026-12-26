@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { presentNode, presentNodes } from "./present-nodes";
+import { categoryColor } from "./node-colors";
 import { PALETTE } from "./palette";
 import type { GraphNode, GraphEdge } from "../../core/graph/types";
 
@@ -21,8 +22,9 @@ describe("source facts and renderer attributes", () => {
       { id: "book", name: "Book" },
     ];
     const rendered = presentNodes(graph, books);
-    expect(rendered[0]).toEqual({ ...node, degree: 2, color: PALETTE[1] });
+    expect(rendered[0]).toEqual({ ...node, degree: 2, color: categoryColor("book") });
     expect(presentNode(node, graph, books)).toEqual(rendered[0]);
+    expect(presentNode(node, graph, [...books].reverse())).toEqual(rendered[0]);
     expect(node).not.toHaveProperty("color");
     expect(node).not.toHaveProperty("degree");
     expect(presentNodes({ nodes: graph.nodes, edges: [] }, books)[0].degree).toBe(0);
@@ -39,7 +41,7 @@ describe("source facts and renderer attributes", () => {
       entity: "database-item",
     };
     const books = [{ id: "book", name: "Book" }];
-    expect(presentNode(base, null, books).color).toBe(PALETTE[0]);
+    expect(presentNode(base, null, books).color).toBe(categoryColor("book"));
     expect(presentNode({ ...base, notebook: "" }, null, books).color).toBe(PALETTE[2]);
   });
 });

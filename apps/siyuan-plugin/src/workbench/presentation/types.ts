@@ -3,6 +3,7 @@ import type { GraphEdge } from "../../core/graph/types";
 import type { GraphSettings } from "./settings";
 import type { SearchOrigins } from "../../modules/search/origins";
 import type { GraphLike } from "../../core/graph/graph-lookups";
+import type { ManualPins } from "../../modules/layout/manual-pins";
 import type { GraphLayers } from "../../modules/layout/layers";
 import type { CommunityPartition } from "../../modules/communities/community-client";
 import type { GroupingMode } from "../../modules/layout-groups/model";
@@ -20,6 +21,7 @@ export interface CanvasSelectEvent {
 export interface CanvasContextTarget {
   id: string;
   label: string;
+  pin?: () => void;
   x: number;
   y: number;
 }
@@ -41,9 +43,14 @@ export interface GraphCanvasProps {
   edges: readonly CanvasEdge[];
   /** The node being inspected. It has no implicit chosen membership. */
   selectedId: string | null;
-  /** The only set that receives persistent labels and fixed positions. */
+  manualPins?: ManualPins;
+  onPinPositions?: (pins: ManualPins) => void;
+  /** The only set that receives persistent chosen labels. */
   chosenIds: readonly string[];
   highlightedIds?: readonly string[];
+  routeIds?: readonly string[] | null;
+  inspectedEdge?: GraphEdge | null;
+  onCloseEdge?: () => void;
   spotlightIds?: readonly string[];
   /** Exact real reference edges temporarily emphasized by relationship discovery. */
   evidenceEdges?: readonly GraphEdge[];

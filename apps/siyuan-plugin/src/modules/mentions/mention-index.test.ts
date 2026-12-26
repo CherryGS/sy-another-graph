@@ -85,6 +85,31 @@ describe("ordinary source prose and vocabulary", () => {
 });
 
 describe("cached text mention graph", () => {
+  it("counts occurrences once per displayed destination while retaining each candidate", async () => {
+    const blocks = [
+      doc("a", "Source"),
+      doc("b", "Beta"),
+      doc("c", "Plan"),
+      paragraph("b1", "b", "", '{: name="Plan"}'),
+      paragraph("b2", "b", "", '{: alias="Plan"}'),
+      paragraph("p", "a", "Plan Plan Beta"),
+    ];
+    const index = await indexOf(blocks);
+    const scope = scopeOf(blocks);
+    scope.entries = scope.entries.map((entry, i) => ({
+      ...entry,
+      displayId: blocks[i].rootId,
+      index: blocks.findIndex((b) => b.id === blocks[i].rootId),
+    }));
+    const result = await index.query(scope, "all", [], controller().signal);
+    const beta = result.edges.find((edge) => edge.target === 1)!;
+    expect(beta.weight).toBe(3);
+    expect(beta.provenance!.map((item) => item.targetId).sort()).toEqual(["b", "b1", "b2"]);
+    expect(result.edges.find((edge) => edge.target === 2)?.weight).toBe(2);
+    const selected = await index.query(scope, "selected", ["b"], controller().signal);
+    expect(selected.edges).toEqual([beta]);
+  });
+
   it("excludes numeric titles and aliases before budgets while preserving other names", async () => {
     const blocks = [
       doc("noise", "０１", '{: alias="02"}'),

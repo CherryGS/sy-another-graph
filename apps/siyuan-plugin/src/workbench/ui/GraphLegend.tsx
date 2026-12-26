@@ -1,7 +1,7 @@
 import { locale, t } from "../../shared/i18n/runtime";
 import { useLocale } from "../../shared/i18n/react";
 
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { List } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
@@ -15,8 +15,15 @@ import { ScrollArea } from "@/shared/ui/scroll-area";
 import { Separator } from "@/shared/ui/separator";
 import { getNodeTypeCounts } from "../../core/graph/graph-summary";
 import { NODE_TYPE_LABELS } from "../presentation/graph-labels";
-import { NODE_TYPE_COLORS, nodeTypeColor } from "../presentation/node-colors";
-import type { GraphNode } from "../../core/graph/types";
+import {
+  NODE_TYPE_COLORS,
+  nodeTypeColor,
+  nodeColor,
+  branchPath,
+  type GraphColorMode,
+  type TypeColors,
+} from "../presentation/node-colors";
+import type { CanvasNode } from "../presentation/types";
 import { SEARCH_ORIGIN_LABELS, SEARCH_MATCH_RING_COLOR } from "../presentation/search-origins";
 import {
   searchNodeOrigin,
@@ -24,11 +31,75 @@ import {
   type SearchOrigins,
 } from "../../modules/search/origins";
 
+interface Categories {
+  nodes: readonly CanvasNode[];
+  notebookNames: Readonly<Record<string, string>>;
+  colorBy: GraphColorMode;
+}
+
+// Mounted with the popover only. Bound the initial DOM cost for large branch sets.
+function CategoryLegend({ nodes, notebookNames, colorBy }: Categories) {
+  const [limit, setLimit] = useState(40);
+  const rows = useMemo(() => {
+    const groups = new Map<string, { node: CanvasNode; branch: string; count: number }>();
+    for (const node of nodes) {
+      const branch = colorBy === "branch" ? branchPath(node.path) : "";
+      const key = JSON.stringify([node.notebook, branch]);
+      const existing = groups.get(key);
+      if (existing) existing.count++;
+      else groups.set(key, { node, branch, count: 1 });
+    }
+    return [...groups].sort((a, b) => b[1].count - a[1].count);
+  }, [nodes, colorBy]);
+  return (
+    <>
+      <p className="text-sm font-medium">
+        {colorBy === "branch" ? t("text.byDocumentBranch") : t("text.byNotebook")}
+      </p>
+      <dl className="flex flex-col gap-1 text-sm">
+        {rows.slice(0, limit).map(([key, { node, branch, count }]) => {
+          const notebook = node.notebook
+            ? Object.hasOwn(notebookNames, node.notebook)
+              ? notebookNames[node.notebook]
+              : node.notebook
+            : t("settings.noNotebook");
+          const path = node.humanPath?.split("/").filter(Boolean).slice(0, 2).join("/");
+          const label = branch ? notebook + " / " + (path || branch) : notebook;
+          return (
+            <div className="flex min-w-0 items-center gap-3 py-1.5" key={key}>
+              <dt className="flex min-w-0 flex-1 items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 shrink-0 rounded-full"
+                  style={{ background: nodeColor(node, colorBy) }}
+                />
+                <span className="truncate" title={label}>
+                  {label}
+                </span>
+              </dt>
+              <dd className="tabular-nums">{count.toLocaleString(locale())}</dd>
+            </div>
+          );
+        })}
+      </dl>
+      {rows.length > limit && (
+        <Button size="sm" variant="outline" onClick={() => setLimit(limit + 40)}>
+          {t("settings.moreCategories")}
+        </Button>
+      )}
+      <Separator />
+    </>
+  );
+}
+
 export function GraphLegend({
   nodes,
   searchOrigins,
-}: {
-  nodes: readonly GraphNode[];
+  colorBy,
+  notebookNames,
+  typeColors,
+}: Categories & {
+  typeColors: TypeColors;
   searchOrigins?: SearchOrigins;
 }) {
   useLocale();
@@ -119,6 +190,9 @@ export function GraphLegend({
                 <Separator />
               </>
             )}
+            {colorBy !== "type" && (
+              <CategoryLegend colorBy={colorBy} nodes={nodes} notebookNames={notebookNames} />
+            )}
             <p className="text-sm font-medium">{t("text.nodeTypesAndCounts")}</p>
             <dl className="flex flex-col gap-1 text-sm">
               {types.map(([type, count]) => {
@@ -126,11 +200,13 @@ export function GraphLegend({
                 return (
                   <div className="flex min-w-0 items-center gap-3 py-1.5" key={type}>
                     <dt className="flex min-w-0 flex-1 items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 shrink-0 rounded-full"
-                        style={{ background: nodeTypeColor(type) }}
-                      />
+                      {colorBy === "type" && (
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ background: nodeTypeColor(type, typeColors) }}
+                        />
+                      )}
                       <span className="truncate" title={label}>
                         {label}
                       </span>
@@ -143,7 +219,7 @@ export function GraphLegend({
               })}
             </dl>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {t("text.countsReferToTheCurrentGraphDotsShow")}
+              {t("settings.currentCounts")}
             </p>
             <div
               className="flex flex-col gap-1 text-xs text-muted-foreground"

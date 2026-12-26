@@ -22,6 +22,7 @@ import { Textarea } from "../../../shared/ui/textarea";
 import { Separator } from "../../../shared/ui/separator";
 import type { usePrioritySorting } from "../../../shared/hooks/use-priority-sorting";
 import type { ExclusionImpact } from "../pipeline";
+import type { ImpactOptions } from "../use-impact";
 import type { ExclusionPipeline, ExclusionStep } from "../pipeline-model";
 import { ContentExclusionPreview } from "./ContentExclusionPreview";
 
@@ -47,6 +48,7 @@ export function ExclusionStepCard({
   onDraft,
   data,
   impact,
+  options,
   pending,
   valid,
   onOpen,
@@ -65,6 +67,7 @@ export function ExclusionStepCard({
   onDraft: (value: string) => void;
   data: GraphDataset | null;
   impact?: ExclusionImpact;
+  options: ImpactOptions;
   pending: boolean;
   valid: boolean;
   onOpen: (id: string) => void;
@@ -142,6 +145,7 @@ export function ExclusionStepCard({
             </span>
             <ContentExclusionPreview
               data={data}
+              options={options}
               impact={valid ? impact : undefined}
               pending={pending}
               title={title}
