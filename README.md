@@ -1,39 +1,45 @@
 # Another Graph
 
-Another Graph maps relationships between SiYuan documents and blocks. Inspect the source paragraphs behind a link, find the shortest path between two nodes, or build a temporary graph from SiYuan search results.
+Explore your SiYuan notes in 2D or 3D. Start with your whole workspace, a document, a block or a set of search results. Trace a reference back to its source paragraph or find the shortest path between two notes.
 
 [简体中文](README_zh_CN.md) · [Settings and limits](docs/user-guide.md) · [Mouse and keyboard](docs/mouse-keyboard.md) · [Development](apps/siyuan-plugin/README.md)
 
 ![Force layout with community regions, a highlighted neighborhood and links listed by direction](preview.jpg)
 
-## Opening the graph
+## Large graphs
 
-Install and enable the plugin from the marketplace in **SiYuan Desktop 3.8.3 or later**. The plugin reads the local index and leaves note content and relationship fields unchanged. The interface follows SiYuan’s English or Simplified Chinese language setting.
+In a stress test with 100,000 synthetic blocks in a SiYuan notebook, Another Graph v1.0.3 displayed **100,006 nodes and 499,941 links** in both 2D and 3D force layouts.
 
-- **Open the graph** with the toolbar icon or **Alt + Shift + G** (**Option + Shift + G** on macOS).
-- **Set the scope** to a document or block by choosing **View in graph** from the context menu of a document tree entry, document title or block.
-- **Search within the graph** by title or ID to locate visible nodes without changing the scope.
+From clicking the graph button to loading all nodes and links, the median time over three runs per mode was **8.6 seconds in 2D and 9.2 seconds in 3D**. The layout continued to settle afterward. Times vary with hardware, background activity and the structure of your notes.
 
-## Nodes and relationships
+## Quick start
 
-In document view, each document represents the references in its blocks. Enable individual block types to see connections between paragraphs.
+1. Install and enable **Another Graph** from the marketplace in **SiYuan Desktop 3.8.3 or later**.
+2. Click the toolbar icon or press **Alt + Shift + G** (**Option + Shift + G** on macOS).
+3. Search for a visible node by title or ID. Click a result to see what it cites and which notes cite it.
 
-| Relationship          | How to read it                                                                                                                                        |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Block reference       | The arrow points from the citing block to its target. A single link can represent several references in the same direction, each with its own source. |
-| Containment           | Dashed lines show the hierarchy of documents, child documents and blocks.                                                                             |
-| Database relationship | Links connect databases, entries and related content. The inspector shows the original endpoints.                                                     |
-| Text mention          | When enabled, dotted lines mark possible matches for document titles, names and aliases in the text.                                                  |
+To start with a narrower scope, right-click a document tree entry, document title or block and choose **View in graph**. The plugin reads the local index and leaves note content and relationship fields unchanged. The interface follows SiYuan’s English or Simplified Chinese language setting.
 
-Click a node to see incoming and outgoing links in the inspector. Select a linked node in the list to see the records between the pair. Hover to preview a passage or click its source to open it in SiYuan. On the canvas, hover over overlapping links to separate them and click to keep the pair in view.
+## Links and their sources
 
-![References in both directions between two documents and their source paragraphs](screenshots/evidence.jpg)
+In the example below, _Route Plan_ cites _Riverside Trail_ twice. Document view combines both references into one link pointing to _Riverside Trail_. Click the outgoing link in the inspector to see both passages. Hover to preview a passage or click its source to open it in SiYuan.
+
+![Two references from Route Plan to Riverside Trail and one in the opposite direction](screenshots/evidence.jpg)
+
+Enable individual block types to see connections between paragraphs. Hover over overlapping links to separate them and click to keep the pair in view.
+
+| Relationship          | How to read it                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| Block reference       | The arrow points from the citing block to its target.                                                |
+| Containment           | Dashed lines show the hierarchy of documents, child documents and blocks.                            |
+| Database relationship | Links connect databases, entries and related content. The inspector shows the original endpoints.    |
+| Text mention          | When enabled, dotted lines mark possible matches for document titles, names and aliases in the text. |
 
 ## Neighborhoods and shortest paths
 
 **Neighborhood** highlights nodes within a chosen number of hops. For references, **Along arrows** follows citations, **Against arrows** traces them back to their sources, and **Both ways** includes both directions. **Shift-click** to add or remove starting nodes.
 
-**Path finder** starts at the node in the inspector and follows the current direction. Enter an exact title or ID for the destination. If titles repeat, choose by location. Each link counts as one hop regardless of the number of references it represents. A shortest path can extend beyond the highlighted neighborhood.
+Enter a destination’s exact title or ID in **Path finder** to find the shortest path from the node in the inspector, following the current direction. Even with just one hop highlighted, the graph finds the two-hop path **Route Plan → Riverside Trail → Old Pier**. Repeated references to the same target count as one hop.
 
 ![A two-hop path extending beyond a one-hop neighborhood](screenshots/path.jpg)
 
@@ -45,7 +51,7 @@ Click a node to see incoming and outgoing links in the inspector. Select a linke
 
 **Shift-click** nodes to trace their direct connections in Layered mode. Positions and hop counts stay fixed while the links between selected nodes brighten. Click **Rearrange layers and fit** in the bottom right to use all selected nodes as layer zero.
 
-![Layered layout showing distance from the starting node in hops](screenshots/layered.jpg)
+![Nodes three hops from Route Plan span multiple columns in the same shaded band](screenshots/layered.jpg)
 
 ## Filters and presets
 
@@ -64,6 +70,10 @@ Exclusions can remove a document’s content, omit an entire subtree or hide emp
 Use **Graph settings** to adjust node colors and sizes, label density, link width, opacity and arrowheads. Appearance preferences are stored locally, separately from presets.
 
 **Export current graph** saves visible nodes and links between them as JSON, including dimmed items. Check the file for note excerpts and IDs before sharing.
+
+## Limitations
+
+The runtime must support WebAssembly exception handling. From a single starting node, the graph highlights up to 10,000 nodes in the neighborhood. A notice appears if the result is truncated, and the full graph stays in view. See [Settings and limits](docs/user-guide.md) for search and filter limits.
 
 ## Development
 
